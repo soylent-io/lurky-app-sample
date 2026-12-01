@@ -1,6 +1,6 @@
 # Agent rules
 
-Lurky is a minimal native desktop app template in Rust + iced: `crates/lurky-core` (settings, directories, launch options, worker), `crates/lurky-platform` (single instance, start at login, macOS hooks), `crates/lurky-app` (iced app, UI, theme, logging; binary `lurky`), `xtask` (`cargo xtask footprint`), `docs/` (troubleshooting, footprint).
+Lurky is a minimal native desktop app template in Rust + iced: `crates/lurky-core` (settings, directories, launch options, worker), `crates/lurky-platform` (single instance, start at login, macOS hooks), `crates/lurky-app` (iced app, UI, theme, logging; binary `lurky`), `xtask` (`cargo xtask footprint`), `docs/` (troubleshooting, footprint). Specs and changes live in `openspec/` (OpenSpec; see `openspec/config.yaml` and `openspec/references/architecture.md`); plan new work as an OpenSpec change (`/opsx:propose`).
 
 ## Workflow per change
 

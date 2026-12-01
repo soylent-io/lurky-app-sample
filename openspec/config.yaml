@@ -1,0 +1,30 @@
+schema: spec-driven
+
+context: |
+  Minimal native desktop app template named "Lurky - Sample App" (short name `lurky`, app id `com.example.lurky`, binary `lurky`), MIT licensed (`LICENSE`, workspace `license = "MIT"`), version 0.1.0. Native Rust app, no Electron and no webview.
+  UI: iced 0.14, `iced::daemon` so the app runs with no window open; tiny-skia software renderer.
+  Targets: macOS, Windows 10/11, Linux (X11 and Wayland).
+  Footprint targets live in `footprint-targets.md`: desired values, not hard limits. `cargo xtask footprint` measures and reports them; a miss is a warning, never a failed build.
+  Shared architecture lives in openspec/references/architecture.md.
+
+rules:
+  proposal:
+    - Reference openspec/references/architecture.md instead of restating shared decisions
+  design:
+    - Cover macOS, Windows and Linux differences explicitly when platform behavior differs
+  tasks:
+    - Every task group lands its own unit/integration tests and docs; no trailing "tests" group
+    - "Unit tests wherever possible: put logic in pure functions or behind traits with fakes (clock, filesystem, process launcher, OS integrations) and test it in `cargo test`"
+    - Manual verification only for OS behavior that cannot be simulated, and always alongside a unit test of the logic behind it
+
+operations:
+  apply:
+    guidance:
+      - Implement exactly one change per session
+      - When all tasks are done, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` must pass before review
+      - Then run /simplify, re-run the tests, then run /code-review on the change's diff
+      - Fix every real finding, re-run the tests, and repeat /code-review until it reports no findings (after 3 rounds, stop and report what remains)
+      - Finish with a short summary of fixes per round
+  archive:
+    guidance:
+      - Archive only after the review loop ended with no open findings and tests pass
