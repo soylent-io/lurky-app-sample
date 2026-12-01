@@ -1,0 +1,5 @@
+# Footprint targets
+
+Desired values, not hard limits; `cargo xtask footprint` reads them from this file and only warns on a miss.
+
+Targets: release binary ~20 MB; RSS ~50 MB with no window open, ~100 MB with the main window open, each measured 10 s after reaching that state; ~0 % CPU when idle.
