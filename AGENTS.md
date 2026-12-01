@@ -7,7 +7,7 @@ Lurky is a minimal native desktop app template in Rust + iced: `crates/lurky-cor
 1. Implement.
 2. `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` must pass.
 3. Simplify the change's code (reuse, clarity, efficiency); re-run the tests.
-4. Review the diff for bugs, fix every real finding, re-run the tests. Repeat until clean; after 3 rounds, report what remains.
+4. Review the diff for bugs, fix every real finding, re-run the tests. Repeat until a review finds no new real findings, for at most 5 rounds; if real findings remain after round 5, ask the maintainer whether to run more rounds. A finding already examined and rejected as not real, with the reason recorded in the session report, does not count again.
 
 ## Git
 

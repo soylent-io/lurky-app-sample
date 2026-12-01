@@ -17,13 +17,39 @@ A minimal native menu-bar-style desktop app template in Rust and [iced](https://
 | `crates/lurky-core` | settings, directories, launch options, background worker |
 | `crates/lurky-platform` | single instance, start at login, macOS hooks |
 | `crates/lurky-app` | iced app, UI, theme, logging; binary `lurky` |
-| `xtask` | `cargo xtask footprint` |
+| `xtask` | `cargo xtask footprint`, `cargo xtask size-report` |
 
 Planning lives in `openspec/` ([OpenSpec](https://github.com/Fission-AI/OpenSpec)): main specs in `openspec/specs/`, shared architecture in `openspec/references/architecture.md`, and the archived change that built this foundation in `openspec/changes/archive/`.
 
 ## Prerequisites
 
-Rust 1.100 (pinned in `rust-toolchain.toml`; `rustup` installs it).
+Rust 1.100 is pinned in `rust-toolchain.toml`. Install it with [rustup](https://rustup.rs); the pinned toolchain then installs automatically on the first `cargo` command in the repository:
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+If another Rust is installed too (Homebrew, MacPorts, a distribution package), `~/.cargo/bin` must come first in `PATH`, e.g. as the last line of `~/.zprofile` or `~/.bashrc`:
+
+```bash
+export PATH="$HOME/.cargo/bin:$PATH"
+```
+
+`which cargo` then prints `~/.cargo/bin/cargo`, and `rustup show` in the repository shows the pinned toolchain as active.
+
+Tools used by the checks and CI (see [docs/ci.md](docs/ci.md)):
+
+```bash
+cargo install --locked cargo-nextest cargo-deny
+```
+
+Optional: [actionlint](https://github.com/rhysd/actionlint) and [ShellCheck](https://www.shellcheck.net) to lint the GitHub workflows and shell scripts (e.g. `brew install actionlint shellcheck`), and the other platforms' targets to run clippy for them from any OS (check only; building and testing needs that OS or CI). Run it in the repository so the targets go to the pinned toolchain:
+
+```bash
+rustup target add x86_64-pc-windows-msvc x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-apple-darwin
+```
+
+System packages per OS:
 
 - **macOS**: Xcode Command Line Tools (`xcode-select --install`).
 - **Windows**: Visual Studio Build Tools with the "Desktop development with C++" workload.
@@ -32,6 +58,8 @@ Rust 1.100 (pinned in `rust-toolchain.toml`; `rustup` installs it).
   ```bash
   sudo apt install build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev
   ```
+
+  CI installs the full list in `.github/actions/linux-deps/action.yml`.
 
 ## Build and run
 
@@ -63,7 +91,7 @@ cargo test --workspace
 cargo xtask footprint
 ```
 
-See [docs/footprint.md](docs/footprint.md) for the measured baselines.
+See [docs/footprint.md](docs/footprint.md) for the measured baselines and [docs/ci.md](docs/ci.md) for the CI jobs and their local equivalents.
 
 ## License
 

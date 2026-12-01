@@ -1779,6 +1779,8 @@ dependencies = [
  "objc2-foundation 0.2.2",
  "tempfile",
  "tracing",
+ "widestring",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
