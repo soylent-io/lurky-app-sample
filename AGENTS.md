@@ -20,6 +20,10 @@ Lurky is a minimal native desktop app template in Rust + iced: `crates/lurky-cor
 - Manual checks only for OS behavior that can't be simulated, and always alongside a unit test.
 - Footprint numbers in `footprint-targets.md` are targets, not limits: `cargo xtask footprint` warns, never fails.
 
+### API keys for tests
+
+Secrets live only in `.env` in the **main clone** (git-ignored; template: `dot.env`, copied with `cp dot.env .env`). Worktrees do not copy it: `lurky_core::test_env` (feature `test-support`) finds it via `git rev-parse --path-format=absolute --git-common-dir` (its parent directory is the main clone), falling back to a `.env` in the current worktree. Only API spikes and `#[ignore]`d contract tests use these keys (`cargo test -- --ignored`); `require_env!` skips them with a message naming the missing keys. Never print, log, commit or copy the values.
+
 ## Running the app
 
 - Set `LURKY_BACKGROUND=1` when launching the app so windows open without taking focus.

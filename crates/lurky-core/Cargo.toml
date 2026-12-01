@@ -7,6 +7,10 @@ publish.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+# Test helpers (`test_env`, `require_env!`) for other crates' tests.
+test-support = []
+
 [dependencies]
 directories.workspace = true
 futures.workspace = true
