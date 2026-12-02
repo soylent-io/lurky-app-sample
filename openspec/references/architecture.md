@@ -23,7 +23,7 @@ lurky-app-sample/
 ├── Cargo.toml                 # workspace
 ├── crates/
 │   ├── lurky-core/            # settings, directories, launch options, background worker
-│   ├── lurky-platform/        # single instance, start at login, tray icon, macOS hooks
+│   ├── lurky-platform/        # single instance, start at login, tray icon, idle detection, macOS hooks
 │   └── lurky-app/             # binary `lurky`: iced UI (src/ui/*.rs), theme, logging, app lifecycle
 ├── xtask/                     # `cargo xtask footprint`
 └── docs/                      # troubleshooting, footprint
@@ -38,6 +38,7 @@ Dependency direction: `lurky-app` → `lurky-core`, `lurky-platform`; `lurky-cor
 - UI → core: `Command` values over a `tokio::sync::mpsc` channel whose sender the core subscription hands to the app on start. Core → UI: `Message::State(AppState)` snapshots from that subscription.
 - OS callbacks (single-instance messages, tray icon and menu, macOS Dock reopen) are forwarded into channels consumed by `Subscription`s, becoming ordinary `Message`s.
 - The tray icon is created on the main thread (macOS and Windows deliver its events through the event loop). On Linux the KSNI backend (no GTK) runs on its own D-Bus thread.
+- Idle time is read on demand (no timer); sleep and lock events come through callbacks: macOS on the main thread, Windows from a hidden window's thread, Linux from a logind (system bus) thread.
 - Windows are opened/closed with `window::open`/`window::close`; closing destroys the window and its renderer surface.
 - Iced version upgrades (pre-1.0, breaking) are done as dedicated changes, pinned to exact minor versions in the meantime.
 
