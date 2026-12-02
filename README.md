@@ -6,6 +6,7 @@ A minimal native menu-bar-style desktop app template in Rust and [iced](https://
 - Tray / menu bar icon with a status icon and menu (Open window, About, Quit); macOS "Menu bar only" mode without a Dock icon. See [docs/menu-bar.md](docs/menu-bar.md).
 - Settings in TOML, written atomically; a corrupt file is moved aside and defaults are used.
 - Single instance over a local socket: a second launch shows the running instance's window.
+- Idle time and sleep / wake / screen lock events (platform layer, not used by the app yet). See [docs/idle-detection.md](docs/idle-detection.md).
 - Start at login (macOS LaunchAgent, Windows Run key, Linux XDG autostart).
 - System / Light / Dark theme.
 - Daily rolling log files, 7 kept.
@@ -16,7 +17,7 @@ A minimal native menu-bar-style desktop app template in Rust and [iced](https://
 | Crate | Contents |
 |---|---|
 | `crates/lurky-core` | settings, directories, launch options, background worker |
-| `crates/lurky-platform` | single instance, start at login, tray icon, macOS hooks |
+| `crates/lurky-platform` | single instance, start at login, tray icon, idle detection, macOS hooks |
 | `crates/lurky-app` | iced app, UI, tray menu and status, theme, logging; binary `lurky` |
 | `xtask` | `cargo xtask footprint`, `cargo xtask size-report` |
 

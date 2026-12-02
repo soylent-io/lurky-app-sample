@@ -1821,6 +1821,7 @@ name = "lurky-platform"
 version = "0.1.0"
 dependencies = [
  "auto-launch",
+ "block2 0.5.1",
  "interprocess",
  "ksni",
  "objc2 0.5.3",
@@ -1830,8 +1831,12 @@ dependencies = [
  "tempfile",
  "tracing",
  "tray-icon",
+ "wayland-client",
+ "wayland-protocols",
  "widestring",
  "windows-sys 0.61.2",
+ "x11rb",
+ "zbus",
 ]
 
 [[package]]
