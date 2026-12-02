@@ -1,0 +1,4 @@
+# Shell scripts run in Git Bash on Windows too: keep LF line ends.
+*.sh text eol=lf
+scripts/render-icons text eol=lf
+scripts/render-tray-icons text eol=lf

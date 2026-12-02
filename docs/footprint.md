@@ -1,6 +1,6 @@
 # Footprint
 
-Targets (desired values, not hard limits; `cargo xtask footprint` reads them from [`footprint-targets.md`](../footprint-targets.md)): release binary ~20 MB; RSS ~100 MB with the main window open and ~50 MB with no window, each measured 10 s after reaching that state; ~0 % CPU when idle (warning at 0.5 % of one core).
+Targets (desired values, not hard limits; `cargo xtask footprint` reads them from [`footprint-targets.md`](../footprint-targets.md)): release binary ~20 MB; installer ~25 MB (each `.dmg`, `.msi`, `.deb`, `.rpm`, checked by the release workflow); RSS ~100 MB with the main window open and ~50 MB with no window, each measured 10 s after reaching that state; ~0 % CPU when idle (warning at 0.5 % of one core).
 
 Measure with:
 

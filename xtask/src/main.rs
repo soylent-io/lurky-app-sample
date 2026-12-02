@@ -18,7 +18,7 @@ use targets::{Measurements, Targets, fmt_mb};
 
 const USAGE: &str =
     "usage: cargo xtask footprint [--no-build] [--bin PATH] [--settle-secs N] [--cpu-secs N]
-       cargo xtask size-report BINARY [LABEL]
+       cargo xtask size-report [--installer] FILE [LABEL]
 
 Builds the release binary, launches it in the background with a throwaway
 profile, and reports against the targets in footprint-targets.md:
@@ -27,8 +27,9 @@ profile, and reports against the targets in footprint-targets.md:
   after the window was closed. Missed targets are warnings; exits 0 unless the
   measurement itself fails.
 
-size-report writes BINARY's size against the binary target as Markdown to
-$GITHUB_STEP_SUMMARY (stdout without it) and warns above the target.";
+size-report writes FILE's size against the binary target (installer target with
+--installer) as Markdown to $GITHUB_STEP_SUMMARY (stdout without it) and warns
+above the target.";
 
 struct Options {
     build: bool,
@@ -68,15 +69,11 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.split_first() {
         Some((task, rest)) if task == "footprint" => parse_args(rest).and_then(|o| footprint(&o)),
-        Some((task, [bin, label @ ..]))
-            if task == "size-report" && label.len() <= 1 && !bin.starts_with('-') =>
-        {
-            size_report::run(Path::new(bin), label.first().map(String::as_str))
-        }
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        }
+        Some((task, rest)) if task == "size-report" => match size_report_args(rest) {
+            Some((kind, file, label)) => size_report::run(kind, Path::new(file), label),
+            None => return usage(),
+        },
+        _ => return usage(),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -84,6 +81,24 @@ fn main() -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn usage() -> ExitCode {
+    eprintln!("{USAGE}");
+    ExitCode::from(2)
+}
+
+/// `[--installer] FILE [LABEL]`.
+fn size_report_args(args: &[String]) -> Option<(size_report::Kind, &str, Option<&str>)> {
+    let (kind, rest) = match args {
+        [flag, rest @ ..] if flag == "--installer" => (size_report::Kind::Installer, rest),
+        rest => (size_report::Kind::Binary, rest),
+    };
+    match rest {
+        [file] if !file.starts_with('-') => Some((kind, file, None)),
+        [file, label] if !file.starts_with('-') => Some((kind, file, Some(label))),
+        _ => None,
     }
 }
 

@@ -10,6 +10,7 @@ A minimal native menu-bar-style desktop app template in Rust and [iced](https://
 - System / Light / Dark theme.
 - Daily rolling log files, 7 kept.
 - `cargo xtask footprint`: binary size, RSS and idle CPU against [footprint targets](footprint-targets.md).
+- Installers: `.dmg`, per-user `.msi`, `.deb` and `.rpm`, optionally signed, built by a tag-driven release workflow. See [docs/install.md](docs/install.md) and [docs/release.md](docs/release.md).
 
 ## Layout
 

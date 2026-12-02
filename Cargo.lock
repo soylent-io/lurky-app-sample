@@ -1798,6 +1798,7 @@ dependencies = [
  "lurky-platform",
  "tempfile",
  "tokio",
+ "toml",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",

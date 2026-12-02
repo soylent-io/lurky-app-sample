@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Per-user MSI (no admin rights): %LOCALAPPDATA%\Programs\Lurky, Start-menu shortcut.
+  Built by scripts/package-windows.sh with WiX v5 (wix build), which passes
+  Name, ShortName, Version, Binary and Icon as -d variables. Never change the UpgradeCode.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="$(var.Name)" Manufacturer="Lurky contributors" Version="$(var.Version)"
+           UpgradeCode="{CA256FF7-E9EC-43AF-8AB2-D9970D3A38FC}" Scope="perUser" Language="1033">
+    <!-- Same-version upgrades: X.Y.Z-rcN and X.Y.Z share the MSI version X.Y.Z. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="lurky.ico" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="lurky.ico" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Lurky">
+          <!-- Per-user components need a registry key path (ICE38); a component with a file
+               and a registry key path needs a fixed Guid (WIX0230). Never change it. -->
+          <Component Id="App" Guid="{B8CBDFF0-6242-41FB-8450-6851B6216825}">
+            <File Id="AppExe" Source="$(var.Binary)" Name="$(var.ShortName).exe" />
+            <RegistryValue Root="HKCU" Key="Software\Lurky" Name="App" Type="integer" Value="1" KeyPath="yes" />
+            <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+            <RemoveFolder Id="RemoveUserProgramsFolder" Directory="UserProgramsFolder" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut">
+        <Shortcut Id="AppShortcut" Name="$(var.Name)" Target="[INSTALLFOLDER]$(var.ShortName).exe"
+                  WorkingDirectory="INSTALLFOLDER" Icon="lurky.ico" />
+        <RegistryValue Root="HKCU" Key="Software\Lurky" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <ComponentRef Id="App" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

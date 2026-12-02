@@ -6,7 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "Lurky - Sample App"
+description = "Minimal native desktop app template"
 
 [[bin]]
 name = "lurky"
@@ -30,6 +30,52 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 iced_test.workspace = true
 tempfile.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true
+
+# App identity for packaging; the version is the workspace version.
+# Kept in sync with the code and packaging files by tests/packaging.rs.
+[package.metadata.app]
+id = "com.example.lurky"
+name = "Lurky - Sample App"
+short-name = "lurky"
+
+[package.metadata.deb]
+name = "lurky"
+maintainer = "Lurky contributors <noreply@example.com>"
+section = "utils"
+license-file = ["../../LICENSE", "0"]
+# Written by scripts/package-linux.sh: build Linux packages through it, not plain `cargo deb`.
+changelog = "../../target/packaging/changelog"
+extended-description = "Minimal native desktop app template with a settings window and a system tray icon."
+# `$auto` finds linked libraries; the rest are loaded by winit at runtime.
+depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libxcursor1, libxrandr2, libxi6, libxcb1"
+assets = [
+  ["target/release/lurky", "usr/bin/", "755"],
+  ["../../packaging/linux/com.example.lurky.desktop", "usr/share/applications/", "644"],
+  ["../../packaging/linux/com.example.lurky.metainfo.xml", "usr/share/metainfo/", "644"],
+  ["../../packaging/icons/hicolor/**/*.png", "usr/share/icons/hicolor/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "lurky"
+assets = [
+  { source = "target/release/lurky", dest = "/usr/bin/lurky", mode = "755" },
+  { source = "../../packaging/linux/com.example.lurky.desktop", dest = "/usr/share/applications/com.example.lurky.desktop", mode = "644" },
+  { source = "../../packaging/linux/com.example.lurky.metainfo.xml", dest = "/usr/share/metainfo/com.example.lurky.metainfo.xml", mode = "644" },
+  { source = "../../LICENSE", dest = "/usr/share/licenses/lurky/LICENSE", mode = "644", doc = true },
+  { source = "../../packaging/icons/hicolor/*/apps/com.example.lurky.png", dest = "/usr/share/icons/hicolor/", mode = "644" },
+]
+
+# Fedora names; libc etc. come from auto-req.
+[package.metadata.generate-rpm.requires]
+libxkbcommon = "*"
+libxkbcommon-x11 = "*"
+libwayland-client = "*"
+libX11 = "*"
+libXcursor = "*"
+libXrandr = "*"
+libXi = "*"
+libxcb = "*"

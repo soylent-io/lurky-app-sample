@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Lurky - Sample App
+GenericName=Sample App
+Comment=Minimal native desktop app template
+Exec=lurky
+Icon=com.example.lurky
+Terminal=false
+Categories=Utility;
+Keywords=sample;template;tray;

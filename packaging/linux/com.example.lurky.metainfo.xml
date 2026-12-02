@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.example.lurky</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Lurky - Sample App</name>
+  <summary>Minimal native desktop app template</summary>
+  <description>
+    <p>
+      Lurky is a minimal native desktop app template in Rust and iced: a settings
+      window, a system tray icon, single instance and start at login.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.example.lurky.desktop</launchable>
+  <url type="homepage">https://example.com/lurky</url>
+  <developer id="com.example">
+    <name>Lurky contributors</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>lurky</binary>
+  </provides>
+</component>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#60A5FA"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+  <!-- background: macOS-style rounded square inside the 1024 grid (824 px body) -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <!-- eye, as in the tray icon -->
+  <path d="M212 512 Q512 212 812 512 Q512 812 212 512 Z" fill="#FFFFFF"/>
+  <circle cx="512" cy="512" r="128" fill="#1E3A8A"/>
+  <circle cx="552" cy="472" r="36" fill="#FFFFFF"/>
+</svg>
