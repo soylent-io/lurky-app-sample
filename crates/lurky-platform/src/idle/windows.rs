@@ -69,9 +69,11 @@ fn event_for(message: u32, wparam: usize) -> Option<SessionEvent> {
     }
 }
 
+type Handler = Box<dyn Fn(SessionEvent)>;
+
 thread_local! {
     /// The callback of the watch whose window lives on this thread.
-    static HANDLER: RefCell<Option<Box<dyn Fn(SessionEvent)>>> = const { RefCell::new(None) };
+    static HANDLER: RefCell<Option<Handler>> = const { RefCell::new(None) };
 }
 
 unsafe extern "system" fn window_proc(
