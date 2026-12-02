@@ -36,9 +36,7 @@ The setting is the source of truth: on every start the app re-creates or removes
 
 ## Tray icon
 
-The icon sits in the macOS menu bar, the Windows notification area or the Linux status area. Its menu has Open and Quit; on Windows and Linux a left click opens the window.
-
-On Linux the icon uses the StatusNotifierItem D-Bus protocol (KDE, Xfce, most panels). Stock GNOME shows it only with an AppIndicator extension. Without a host the app logs `tray icon unavailable` or shows no icon; launch `lurky` again to open the window.
+Menu, status, macOS "Menu bar only" and Linux tray hosts: [menu-bar.md](menu-bar.md). Without a tray the log contains `running without a tray icon` with the reason, and closing the window quits.
 
 ## Single instance
 

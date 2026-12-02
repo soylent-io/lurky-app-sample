@@ -37,7 +37,7 @@ Dependency direction: `lurky-app` → `lurky-core`, `lurky-platform`; `lurky-cor
 - **Async work**: iced's tokio executor runs the core worker (a long-lived `Subscription` stream) and one-off tasks (`Task::perform`).
 - UI → core: `Command` values over a `tokio::sync::mpsc` channel whose sender the core subscription hands to the app on start. Core → UI: `Message::State(AppState)` snapshots from that subscription.
 - OS callbacks (single-instance messages, tray icon and menu, macOS Dock reopen) are forwarded into channels consumed by `Subscription`s, becoming ordinary `Message`s.
-- The tray icon is created on the main thread (macOS and Windows deliver its events through the event loop). On Linux its KSNI backend adds a D-Bus thread and tray-icon a menu-watcher thread.
+- The tray icon is created on the main thread (macOS and Windows deliver its events through the event loop). On Linux the KSNI backend (no GTK) runs on its own D-Bus thread.
 - Windows are opened/closed with `window::open`/`window::close`; closing destroys the window and its renderer surface.
 - Iced version upgrades (pre-1.0, breaking) are done as dedicated changes, pinned to exact minor versions in the meantime.
 

@@ -6,12 +6,17 @@
 use std::time::Duration;
 
 use iced::{Element, Size, Subscription, Task, Theme, window};
+use lurky_core::os::Os;
 use lurky_core::settings::{Settings, SettingsStore, ThemePreference};
 use lurky_core::worker::{self, AppState, Command};
 use lurky_platform::single_instance::InstanceHandle;
+use lurky_platform::tray::{
+    Recorder, Status, StatusChange, Tray, TrayEvent, TrayMenu, Unavailable,
+};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::{theme, ui};
+use crate::tray::MenuAction;
+use crate::{status, theme, tray, ui};
 
 /// How long Quit waits for the core worker before exiting anyway.
 pub const QUIT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -38,6 +43,10 @@ pub enum Message {
     ShowAbout(bool),
     StartAtLoginToggled(bool),
     StartAtLoginApplied(Result<(), String>),
+    MenuBarOnlyToggled(bool),
+    /// Create the tray icon; sent once, right after boot (the event loop runs).
+    CreateTray,
+    Tray(TrayEvent),
 }
 
 /// Side effects requested by [`App::update`].
@@ -55,6 +64,13 @@ pub enum Effect {
     /// macOS: allow the pending `applicationShouldTerminate:`.
     ReplyTerminate,
     ApplyStartAtLogin(bool),
+    /// Deliver [`Message::CreateTray`] once the event loop runs.
+    CreateTray,
+    /// macOS: show or hide the Dock icon; `activate` brings the app to front.
+    SetDockIcon {
+        visible: bool,
+        activate: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +96,18 @@ pub struct Options {
     pub background: bool,
 }
 
+/// Creates the tray icon; called on the main thread after boot.
+pub type TrayFactory = Box<dyn FnOnce() -> Result<Box<dyn Tray>, Unavailable>>;
+
+enum TrayState {
+    /// Not created yet (before the first post-boot message).
+    Pending(TrayFactory),
+    Present(Box<dyn Tray>),
+    Absent(Unavailable),
+    /// Dropped at quit, which removes the icon.
+    Removed,
+}
+
 /// Everything [`App::new`] needs from the outside world.
 pub struct Deps {
     pub store: SettingsStore,
@@ -87,16 +115,21 @@ pub struct Deps {
     pub options: Options,
     /// Released on Quit so a relaunch during shutdown starts a fresh instance.
     pub instance: Option<InstanceHandle>,
+    pub tray: TrayFactory,
+    /// Whose platform rules to follow (tests pick one).
+    pub os: Os,
 }
 
 impl Deps {
-    /// Default settings and options.
+    /// Default settings and options and a recording tray (tests).
     pub fn new(store: SettingsStore) -> Self {
         Self {
             store,
             settings: Settings::default(),
             options: Options::default(),
             instance: None,
+            tray: Box::new(|| Ok(Box::new(Recorder::default()))),
+            os: Os::current(),
         }
     }
 }
@@ -119,6 +152,13 @@ pub struct App {
     os_theme: Option<Theme>,
     options: Options,
     instance: Option<InstanceHandle>,
+    tray: TrayState,
+    /// The menu and status last given to the tray.
+    tray_menu: Option<TrayMenu>,
+    tray_status: Option<Status>,
+    /// macOS: Dock icon state last applied; `None` before the first change.
+    dock_icon: Option<bool>,
+    os: Os,
 }
 
 impl App {
@@ -138,14 +178,23 @@ impl App {
             os_theme: None,
             options: deps.options,
             instance: deps.instance,
+            tray: TrayState::Pending(deps.tray),
+            tray_menu: None,
+            tray_status: None,
+            dock_icon: None,
+            os: deps.os,
         }
     }
 
-    /// Initial state plus the effects of launching: open the main window and
-    /// reconcile the login item with the settings.
+    /// Initial state plus the effects of launching: create the tray, open the
+    /// main window (on macOS in menu-bar-only mode, only if there is no tray)
+    /// and reconcile the login item with the settings.
     pub fn boot(deps: Deps) -> (Self, Vec<Effect>) {
         let mut app = Self::new(deps);
-        let mut effects = app.show_window();
+        let mut effects = vec![Effect::CreateTray];
+        if !app.menu_bar_only() {
+            effects.extend(app.show_window());
+        }
         if app.options.manage_login_items {
             effects.push(Effect::ApplyStartAtLogin(app.settings.start_at_login));
         }
@@ -162,6 +211,11 @@ impl App {
 
     pub fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    /// macOS "Menu bar only" is in effect.
+    fn menu_bar_only(&self) -> bool {
+        self.os == Os::MacOs && self.settings.menu_bar_only
     }
 
     /// `None` lets iced follow the system theme.
@@ -181,6 +235,14 @@ impl App {
 
     pub fn update(&mut self, message: Message) -> Vec<Effect> {
         tracing::debug!(?message, "update");
+        let effects = self.handle(message);
+        // The Dock icon goes first, so a window opened next can take focus.
+        let mut all = self.dock_icon_effects();
+        all.extend(effects);
+        all
+    }
+
+    fn handle(&mut self, message: Message) -> Vec<Effect> {
         match message {
             Message::Core(event) => self.on_core_event(event),
             Message::Activate | Message::Reopen => self.show_window(),
@@ -208,14 +270,12 @@ impl App {
                 effects
             }
             Message::CloseRequested(id) => self.close_window(id),
+            // A tool request (footprint runs): closes, never quits.
             Message::CloseMainWindow => match self.window {
-                MainWindow::Open(id) => self.close_window(id),
+                MainWindow::Open(id) => self.close(id, false),
                 _ => vec![],
             },
-            Message::WindowClosed(id) => {
-                self.forget_window(id);
-                vec![]
-            }
+            Message::WindowClosed(id) => self.forget_window(id, true),
             Message::WindowFocused => self.detect_theme(),
             Message::OsThemeDetected(theme) => {
                 self.os_theme = Some(theme);
@@ -254,6 +314,13 @@ impl App {
                 self.start_at_login_error = result.err();
                 vec![]
             }
+            Message::MenuBarOnlyToggled(on) => {
+                self.settings.menu_bar_only = on;
+                self.save_settings();
+                vec![]
+            }
+            Message::CreateTray => self.create_tray(),
+            Message::Tray(event) => self.on_tray(&event),
         }
     }
 
@@ -275,6 +342,7 @@ impl App {
             }
             worker::Event::SaveFailed(error) => {
                 self.save_error = Some(error);
+                self.refresh_tray();
                 vec![]
             }
             worker::Event::Stopped => {
@@ -298,22 +366,115 @@ impl App {
         }
     }
 
-    fn close_window(&mut self, id: window::Id) -> Vec<Effect> {
-        self.forget_window(id);
-        vec![Effect::CloseWindow(id)]
+    fn create_tray(&mut self) -> Vec<Effect> {
+        if self.lifecycle != Lifecycle::Running {
+            return vec![];
+        }
+        let factory = match std::mem::replace(&mut self.tray, TrayState::Removed) {
+            TrayState::Pending(factory) => factory,
+            other => {
+                self.tray = other;
+                return vec![];
+            }
+        };
+        match factory() {
+            Ok(tray) => {
+                self.tray = TrayState::Present(tray);
+                self.refresh_tray();
+                vec![]
+            }
+            Err(e) => {
+                tracing::warn!(reason = %e, "running without a tray icon");
+                self.tray = TrayState::Absent(e);
+                self.show_window()
+            }
+        }
     }
 
-    fn forget_window(&mut self, id: window::Id) {
+    /// Gives the tray what changed in its menu and status.
+    fn refresh_tray(&mut self) {
+        let TrayState::Present(tray) = &mut self.tray else {
+            return;
+        };
+        let failed = self.save_error.is_some();
+        let menu = tray::menu(failed);
+        if self.tray_menu.as_ref() != Some(&menu) {
+            tray.set_menu(&menu);
+            self.tray_menu = Some(menu);
+        }
+        let status = status::derive(self.os, failed);
+        let change = StatusChange::between(self.tray_status.as_ref(), &status);
+        if !change.is_empty() {
+            tray.set_status(&change);
+            self.tray_status = Some(status);
+        }
+    }
+
+    fn on_tray(&mut self, event: &TrayEvent) -> Vec<Effect> {
+        let action = match event {
+            TrayEvent::Activate => Some(MenuAction::OpenWindow),
+            TrayEvent::Menu(id) => MenuAction::parse(id),
+        };
+        let Some(action) = action else {
+            tracing::debug!(?event, "tray item without action");
+            return vec![];
+        };
+        match action {
+            MenuAction::OpenWindow => self.show_window(),
+            MenuAction::About => {
+                let effects = self.show_window();
+                // Not while quitting: no window will open.
+                self.show_about = self.lifecycle == Lifecycle::Running;
+                effects
+            }
+            MenuAction::Quit => self.quit(),
+        }
+    }
+
+    /// macOS: the Dock icon effect when its wanted state changed.
+    fn dock_icon_effects(&mut self) -> Vec<Effect> {
+        if self.os != Os::MacOs || self.lifecycle != Lifecycle::Running {
+            return vec![];
+        }
+        let any_window = self.window != MainWindow::Closed;
+        let visible = tray::dock_icon_visible(self.settings.menu_bar_only, any_window);
+        if self.dock_icon == Some(visible) {
+            return vec![];
+        }
+        self.dock_icon = Some(visible);
+        vec![Effect::SetDockIcon {
+            visible,
+            activate: visible && any_window && !self.options.background,
+        }]
+    }
+
+    fn close_window(&mut self, id: window::Id) -> Vec<Effect> {
+        self.close(id, true)
+    }
+
+    fn close(&mut self, id: window::Id, quit_without_tray: bool) -> Vec<Effect> {
+        let mut effects = vec![Effect::CloseWindow(id)];
+        effects.extend(self.forget_window(id, quit_without_tray));
+        effects
+    }
+
+    /// Without a tray, closing the main window quits (if `quit_without_tray`).
+    fn forget_window(&mut self, id: window::Id, quit_without_tray: bool) -> Vec<Effect> {
         if self.window == MainWindow::Open(id) {
             self.window = MainWindow::Closed;
             self.show_about = false;
+            if quit_without_tray && matches!(self.tray, TrayState::Absent(_)) {
+                return self.quit();
+            }
         }
+        vec![]
     }
 
     /// The core worker is the only settings writer; changes made before it is
     /// ready are sent once it is.
     fn save_settings(&mut self) {
         self.save_error = None;
+        self.refresh_tray();
         let command = Command::SaveSettings(self.settings.clone());
         self.unsaved = self
             .core
@@ -359,6 +520,8 @@ impl App {
             return vec![];
         }
         self.lifecycle = Lifecycle::Done;
+        // Removes the icon before the process exits.
+        self.tray = TrayState::Removed;
         if self.terminate_pending {
             vec![Effect::ReplyTerminate]
         } else {
@@ -403,6 +566,14 @@ impl App {
             Effect::ApplyStartAtLogin(enabled) => {
                 Task::perform(apply_start_at_login(enabled), Message::StartAtLoginApplied)
             }
+            Effect::CreateTray => Task::done(Message::CreateTray),
+            Effect::SetDockIcon { visible, activate } => {
+                #[cfg(target_os = "macos")]
+                lurky_platform::macos::set_dock_icon(visible, activate);
+                #[cfg(not(target_os = "macos"))]
+                let _ = (visible, activate);
+                Task::none()
+            }
         }))
     }
 
@@ -430,6 +601,11 @@ impl App {
             start_at_login_error: self.start_at_login_error.as_deref(),
             save_error: self.save_error.as_deref(),
             show_about: self.show_about,
+            menu_bar_only_setting: self.os == Os::MacOs,
+            tray_hint: match &self.tray {
+                TrayState::Absent(reason) => Some(tray::no_tray_hint(reason)),
+                _ => None,
+            },
         })
     }
 }
@@ -478,8 +654,12 @@ mod tests {
 
     use super::*;
 
+    /// Linux rules (no Dock icon), so results are the same on every OS.
     fn deps(dir: &tempfile::TempDir) -> Deps {
-        Deps::new(SettingsStore::new(dir.path().join("settings.toml")))
+        Deps {
+            os: Os::Linux,
+            ..Deps::new(SettingsStore::new(dir.path().join("settings.toml")))
+        }
     }
 
     fn app() -> (App, tempfile::TempDir) {
@@ -507,14 +687,21 @@ mod tests {
     #[test]
     fn boot_opens_window_and_reconciles_login_item() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(App::boot(deps(&dir)).1, [Effect::OpenWindow]);
+        assert_eq!(
+            App::boot(deps(&dir)).1,
+            [Effect::CreateTray, Effect::OpenWindow]
+        );
 
         let mut managed = deps(&dir);
         managed.options.manage_login_items = true;
         managed.settings.start_at_login = true;
         assert_eq!(
             App::boot(managed).1,
-            [Effect::OpenWindow, Effect::ApplyStartAtLogin(true)]
+            [
+                Effect::CreateTray,
+                Effect::OpenWindow,
+                Effect::ApplyStartAtLogin(true)
+            ]
         );
     }
 
@@ -822,4 +1009,6 @@ mod tests {
         let mut ui = iced_test::simulator(app.view(id));
         assert!(ui.find(version.as_str()).is_ok(), "About shows {version}");
     }
+
+    mod tray;
 }

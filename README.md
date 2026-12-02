@@ -2,9 +2,9 @@
 
 A minimal native menu-bar-style desktop app template in Rust and [iced](https://iced.rs) 0.14 (tiny-skia renderer). Start from it when you need a small, always-running desktop app.
 
-- `iced::daemon`: closing the window destroys it, the process keeps running; Quit via button, Cmd+Q / Ctrl+Q; macOS Dock click reopens the window.
+- `iced::daemon`: closing the window destroys it, the process keeps running in the tray (without a tray, closing quits); Quit via button, Cmd+Q / Ctrl+Q; macOS Dock click reopens the window.
+- Tray / menu bar icon with a status icon and menu (Open window, About, Quit); macOS "Menu bar only" mode without a Dock icon. See [docs/menu-bar.md](docs/menu-bar.md).
 - Settings in TOML, written atomically; a corrupt file is moved aside and defaults are used.
-- Tray (macOS menu bar) icon with Open and Quit; on Windows and Linux a left click opens the window.
 - Single instance over a local socket: a second launch shows the running instance's window.
 - Start at login (macOS LaunchAgent, Windows Run key, Linux XDG autostart).
 - System / Light / Dark theme.
@@ -17,7 +17,7 @@ A minimal native menu-bar-style desktop app template in Rust and [iced](https://
 |---|---|
 | `crates/lurky-core` | settings, directories, launch options, background worker |
 | `crates/lurky-platform` | single instance, start at login, tray icon, macOS hooks |
-| `crates/lurky-app` | iced app, UI, theme, logging; binary `lurky` |
+| `crates/lurky-app` | iced app, UI, tray menu and status, theme, logging; binary `lurky` |
 | `xtask` | `cargo xtask footprint`, `cargo xtask size-report` |
 
 Planning lives in `openspec/` ([OpenSpec](https://github.com/Fission-AI/OpenSpec)): main specs in `openspec/specs/`, shared architecture in `openspec/references/architecture.md`, and the archived change that built this foundation in `openspec/changes/archive/`.

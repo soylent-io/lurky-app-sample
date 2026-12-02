@@ -168,6 +168,11 @@ struct Run {
 fn measure_process(bin: &Path, opts: &Options) -> Result<Run, String> {
     let profile = std::env::temp_dir().join(format!("lurky-footprint-{}", std::process::id()));
     let _cleanup = RemoveOnDrop(profile.clone());
+    // Open the main window at launch on macOS too (menu-bar-only mode opens none).
+    let settings = lurky_core::dirs::AppDirs::in_profile(&profile).settings_file();
+    std::fs::create_dir_all(settings.parent().expect("settings file has a parent"))
+        .and_then(|()| std::fs::write(&settings, "menu_bar_only = false\n"))
+        .map_err(|e| format!("writing profile settings: {e}"))?;
     let child = Command::new(bin)
         .env(PROFILE_DIR_ENV, &profile)
         .env(BACKGROUND_ENV, "1")

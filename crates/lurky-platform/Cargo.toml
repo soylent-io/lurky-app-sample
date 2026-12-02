@@ -10,19 +10,27 @@ license.workspace = true
 [dependencies]
 auto-launch.workspace = true
 interprocess.workspace = true
+png = "0.18"
 tracing.workspace = true
-tray-icon.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# Same versions as winit 0.30. (tray-icon brings objc2-app-kit 0.3 as well.)
+# Same versions as winit 0.30, so nothing is built twice.
 objc2 = "0.5"
 objc2-app-kit = { version = "0.2", features = ["libc", "NSApplication", "NSResponder", "NSRunningApplication", "NSWorkspace"] }
 objc2-foundation = { version = "0.2", features = ["NSThread"] }
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+# Re-exports muda as `tray_icon::menu`; no GTK (Linux uses ksni).
+tray-icon = { version = "0.27", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # Same versions as interprocess, so nothing is built twice.
 widestring = "1"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_RemoteDesktop", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# StatusNotifierItem over pure-Rust D-Bus; async-io, so no tokio runtime is needed.
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking", "ayatana"] }
 
 [dev-dependencies]
 tempfile.workspace = true

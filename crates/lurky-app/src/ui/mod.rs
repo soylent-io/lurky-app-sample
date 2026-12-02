@@ -2,7 +2,6 @@
 
 pub mod about;
 pub mod style;
-pub mod tray_icon;
 
 use iced::widget::{
     button, center, checkbox, column, container, opaque, pick_list, row, space, stack, text,
@@ -13,9 +12,7 @@ use lurky_core::settings::{Settings, ThemePreference};
 use crate::app::Message;
 use style::STYLE;
 
-/// Name in menus ("Quit Lurky").
-pub const NAME: &str = "Lurky";
-/// Full app name: window title, About dialog, tray tooltip.
+/// Full app name: window title, About dialog.
 pub const APP_NAME: &str = "Lurky - Sample App";
 /// Short name where space is tight.
 pub const SHORT_NAME: &str = "lurky";
@@ -25,7 +22,13 @@ pub struct MainView<'a> {
     pub start_at_login_error: Option<&'a str>,
     pub save_error: Option<&'a str>,
     pub show_about: bool,
+    /// macOS: offer "Menu bar only".
+    pub menu_bar_only_setting: bool,
+    /// No tray icon: why, and how to get one.
+    pub tray_hint: Option<String>,
 }
+
+pub const MENU_BAR_ONLY: &str = "Menu bar only (no Dock icon while the window is closed)";
 
 pub fn main_window<'a>(view: &MainView<'a>) -> Element<'a, Message> {
     let mut settings = column![
@@ -46,6 +49,17 @@ pub fn main_window<'a>(view: &MainView<'a>) -> Element<'a, Message> {
         .align_y(iced::Alignment::Center),
     ]
     .spacing(STYLE.spacing / 2.0);
+    if view.menu_bar_only_setting {
+        settings = settings.push(
+            checkbox(view.settings.menu_bar_only)
+                .label(MENU_BAR_ONLY)
+                .on_toggle(Message::MenuBarOnlyToggled)
+                .text_size(STYLE.text_size),
+        );
+    }
+    if let Some(hint) = &view.tray_hint {
+        settings = settings.push(text(hint.clone()).size(STYLE.small_text_size));
+    }
     if let Some(error) = view.save_error {
         settings = settings
             .push(text(format!("Could not save settings: {error}")).size(STYLE.small_text_size));

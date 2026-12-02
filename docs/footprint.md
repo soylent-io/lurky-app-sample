@@ -45,7 +45,7 @@ Result: tiny-skia stays. Its binary is 3.6 MB smaller and its own memory with th
 
 | OS | Binary | RSS, window open | RSS, no window | Idle CPU | Missed targets |
 |---|---|---|---|---|---|
-| macOS 26.7 x86_64, with tray icon | 5.2 MB | 49.4 MB | 44.2 MB | 0.01 % | none; footprint 19.8 MB open, 19.7 MB no window |
+| macOS 26.7 x86_64, with tray icon | 5.3 MB | 51.8 MB | 36.2 MB | 0.10 % | none |
 | macOS 26.7 x86_64, before the tray icon | 4.9 MB | 52.4 MB | 52.4 MB | 0.00 % | RSS with no window: 52.4 MB vs ~50 MB. Shared system frameworks make up ~34 MB of it; the footprint is 18.5 MB. |
 | Windows 11 x64 | — | — | — | — | not measured yet |
 | Linux x86_64 | — | — | — | — | not measured yet |

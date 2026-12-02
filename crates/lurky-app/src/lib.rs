@@ -2,7 +2,9 @@
 
 pub mod app;
 pub mod logging;
+pub mod status;
 pub mod theme;
+pub mod tray;
 pub mod ui;
 
 use std::process::ExitCode;
@@ -14,7 +16,6 @@ use lurky_core::launch::LaunchOptions;
 use lurky_core::settings::SettingsStore;
 use lurky_platform::autostart::{self, AutoLaunchItems};
 use lurky_platform::single_instance::{self, Instance, InstanceKey, Request};
-use lurky_platform::tray::{self, TrayEvent};
 
 use crate::app::{App, Deps, Message, Options};
 
@@ -80,12 +81,10 @@ pub fn run() -> ExitCode {
     }
     let os_events = Arc::new(Mutex::new(Some(rx)));
 
-    let _tray = tray::RemoveOnDrop;
     let result = iced::daemon(
         move || {
             #[cfg(target_os = "macos")]
             install_macos_hooks(tx.clone());
-            install_tray(tx.clone());
             let (app, effects) = App::boot(Deps {
                 store: store.clone(),
                 settings: settings.clone(),
@@ -94,6 +93,8 @@ pub fn run() -> ExitCode {
                     background: launch.background,
                 },
                 instance: instance.clone(),
+                tray: tray_factory(tx.clone()),
+                os: lurky_core::os::Os::current(),
             });
             let events = os_events.lock().ok().and_then(|mut rx| rx.take());
             let task = Task::batch(
@@ -136,26 +137,18 @@ pub(crate) fn reconcile_start_at_login(enabled: bool) -> std::io::Result<autosta
     Ok(change)
 }
 
-fn install_tray(tx: futures::channel::mpsc::UnboundedSender<Message>) {
-    let contents = tray::Contents {
-        tooltip: ui::APP_NAME,
-        open_label: &format!("Open {}", ui::NAME),
-        quit_label: &format!("Quit {}", ui::NAME),
-        icon_rgba: ui::tray_icon::rgba(tray::ICON_SIZE),
-    };
-    let installed = tray::install(contents, move |event| {
-        let _ = tx.unbounded_send(tray_message(event));
-    });
-    if let Err(e) = installed {
-        tracing::warn!(error = %e, "tray icon unavailable");
-    }
-}
-
-fn tray_message(event: TrayEvent) -> Message {
-    match event {
-        TrayEvent::Activate => Message::Activate,
-        TrayEvent::Quit => Message::Quit,
-    }
+/// The platform tray, with its events sent into the OS event channel.
+fn tray_factory(tx: futures::channel::mpsc::UnboundedSender<Message>) -> app::TrayFactory {
+    Box::new(move || {
+        let config = lurky_platform::tray::Config {
+            id: ui::SHORT_NAME.to_owned(),
+            tooltip: ui::APP_NAME.to_owned(),
+            icon: status::icon(lurky_core::os::Os::current(), false),
+        };
+        lurky_platform::tray::create(&config, move |event| {
+            let _ = tx.unbounded_send(Message::Tray(event));
+        })
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -168,18 +161,4 @@ fn install_macos_hooks(tx: futures::channel::mpsc::UnboundedSender<Message>) {
         };
         let _ = tx.unbounded_send(message);
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tray_events_map_to_messages() {
-        assert!(matches!(
-            tray_message(TrayEvent::Activate),
-            Message::Activate
-        ));
-        assert!(matches!(tray_message(TrayEvent::Quit), Message::Quit));
-    }
 }
