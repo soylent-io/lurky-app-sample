@@ -615,6 +615,13 @@ fn main_window_settings() -> window::Settings {
         size: Size::new(480.0, 360.0),
         min_size: Some(Size::new(360.0, 280.0)),
         exit_on_close_request: false,
+        // Wayland app_id / X11 WM_CLASS: links the window to `<APP_ID>.desktop`
+        // (icon and name in the dock and window switcher).
+        #[cfg(target_os = "linux")]
+        platform_specific: window::settings::PlatformSpecific {
+            application_id: lurky_core::dirs::APP_ID.to_owned(),
+            ..Default::default()
+        },
         ..window::Settings::default()
     }
 }
@@ -682,6 +689,15 @@ mod tests {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         assert_eq!(app.update(Message::Core(worker::Event::Ready(tx))), []);
         rx
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn main_window_uses_the_desktop_entry_id() {
+        assert_eq!(
+            main_window_settings().platform_specific.application_id,
+            lurky_core::dirs::APP_ID
+        );
     }
 
     #[test]
