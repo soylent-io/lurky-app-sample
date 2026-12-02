@@ -12,14 +12,15 @@
 set -euo pipefail
 
 SECRETS=(
-  APPLE_CERTIFICATE_P12 APPLE_CERTIFICATE_PASSWORD APPLE_TEAM_ID
-  APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_API_KEY_P8
-  AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET
-  AZURE_TRUSTED_SIGNING_ENDPOINT AZURE_TRUSTED_SIGNING_ACCOUNT AZURE_CERTIFICATE_PROFILE
-  WINDOWS_PFX_BASE64 WINDOWS_PFX_PASSWORD
+  APPLE_CERTIFICATE_P12 APPLE_CERTIFICATE_PASSWORD APPLE_API_KEY_P8
+  AZURE_CLIENT_SECRET WINDOWS_PFX_BASE64 WINDOWS_PFX_PASSWORD
 )
-# Read in workflows as `vars.NAME`.
-VARIABLES=()
+# Read in workflows as `vars.NAME`. Signing identifiers are useless without
+# the matching secret, so they stay readable here.
+VARIABLES=(
+  APPLE_TEAM_ID APPLE_API_KEY_ID APPLE_API_ISSUER AZURE_TENANT_ID AZURE_CLIENT_ID
+  AZURE_TRUSTED_SIGNING_ENDPOINT AZURE_TRUSTED_SIGNING_ACCOUNT AZURE_CERTIFICATE_PROFILE
+)
 
 DRY_RUN=0
 ENV_FILE=""
@@ -44,6 +45,10 @@ if [[ $DRY_RUN -eq 0 ]]; then
   echo "Setting secrets and variables for $REPO"
 fi
 
+# Secrets that exist now, so a name moved to VARIABLES loses its old secret.
+EXISTING_SECRETS=""
+[[ $DRY_RUN -eq 1 ]] || EXISTING_SECRETS=" $(gh secret list --repo "$REPO" --json name --jq '.[].name' | tr '\n' ' ')"
+
 # push KIND NAME...: sets each non-empty NAME as a `gh KIND` (secret or variable).
 push() {
   local kind="$1" count=0 name val
@@ -56,6 +61,10 @@ push() {
     else
       printf '%s' "$val" | gh "$kind" set "$name" --repo "$REPO"
       echo "set $kind $name"
+      if [[ $kind == variable && $EXISTING_SECRETS == *" $name "* ]]; then
+        gh secret delete "$name" --repo "$REPO"
+        echo "deleted secret $name (now a variable)"
+      fi
     fi
     count=$((count + 1))
   done
@@ -63,4 +72,4 @@ push() {
 }
 
 push secret "${SECRETS[@]}"
-push variable ${VARIABLES[@]+"${VARIABLES[@]}"}  # bash 3.2: empty array with set -u
+push variable "${VARIABLES[@]}"
