@@ -26,6 +26,8 @@ sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 tempfile = "3"
 tokio = { version = "1", features = ["sync", "rt", "macros", "time"] }
 toml = "1"
+# KSNI (D-Bus) backend on Linux: no GTK; tray-icon re-exports muda as `tray_icon::menu`.
+tray-icon = { version = "0.27", default-features = false, features = ["ksni"] }
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }

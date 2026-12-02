@@ -11,9 +11,10 @@ license.workspace = true
 auto-launch.workspace = true
 interprocess.workspace = true
 tracing.workspace = true
+tray-icon.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# Same versions as winit 0.30, so nothing is built twice.
+# Same versions as winit 0.30. (tray-icon brings objc2-app-kit 0.3 as well.)
 objc2 = "0.5"
 objc2-app-kit = { version = "0.2", features = ["libc", "NSApplication", "NSResponder", "NSRunningApplication", "NSWorkspace"] }
 objc2-foundation = { version = "0.2", features = ["NSThread"] }

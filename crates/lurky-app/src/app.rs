@@ -19,7 +19,7 @@ pub const QUIT_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone)]
 pub enum Message {
     Core(worker::Event),
-    /// A second instance was launched.
+    /// Show and focus the main window (second launch, tray).
     Activate,
     /// macOS: the Dock icon was clicked.
     Reopen,
@@ -198,9 +198,13 @@ impl App {
             Message::WindowOpened(id) => {
                 self.window = MainWindow::Open(id);
                 let mut effects = self.detect_theme();
-                if self.options.background {
-                    effects.push(Effect::ReturnFocus);
-                }
+                // macOS does not activate the app for a new window: opened from
+                // the tray it would sit behind the active app.
+                effects.push(if self.options.background {
+                    Effect::ReturnFocus
+                } else {
+                    Effect::FocusWindow(id)
+                });
                 effects
             }
             Message::CloseRequested(id) => self.close_window(id),
@@ -487,7 +491,10 @@ mod tests {
     fn open(app: &mut App) -> window::Id {
         assert_eq!(app.update(Message::Activate), [Effect::OpenWindow]);
         let id = window::Id::unique();
-        assert_eq!(app.update(Message::WindowOpened(id)), [Effect::DetectTheme]);
+        assert_eq!(
+            app.update(Message::WindowOpened(id)),
+            [Effect::DetectTheme, Effect::FocusWindow(id)]
+        );
         id
     }
 
@@ -596,7 +603,10 @@ mod tests {
         app.update(Message::ThemeChanged(ThemePreference::Light));
         assert_eq!(app.update(Message::WindowFocused), []);
         let id = window::Id::unique();
-        assert_eq!(app.update(Message::WindowOpened(id)), []);
+        assert_eq!(
+            app.update(Message::WindowOpened(id)),
+            [Effect::FocusWindow(id)]
+        );
     }
 
     #[test]

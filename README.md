@@ -4,6 +4,7 @@ A minimal native menu-bar-style desktop app template in Rust and [iced](https://
 
 - `iced::daemon`: closing the window destroys it, the process keeps running; Quit via button, Cmd+Q / Ctrl+Q; macOS Dock click reopens the window.
 - Settings in TOML, written atomically; a corrupt file is moved aside and defaults are used.
+- Tray (macOS menu bar) icon with Open and Quit; on Windows and Linux a left click opens the window.
 - Single instance over a local socket: a second launch shows the running instance's window.
 - Start at login (macOS LaunchAgent, Windows Run key, Linux XDG autostart).
 - System / Light / Dark theme.
@@ -15,7 +16,7 @@ A minimal native menu-bar-style desktop app template in Rust and [iced](https://
 | Crate | Contents |
 |---|---|
 | `crates/lurky-core` | settings, directories, launch options, background worker |
-| `crates/lurky-platform` | single instance, start at login, macOS hooks |
+| `crates/lurky-platform` | single instance, start at login, tray icon, macOS hooks |
 | `crates/lurky-app` | iced app, UI, theme, logging; binary `lurky` |
 | `xtask` | `cargo xtask footprint`, `cargo xtask size-report` |
 

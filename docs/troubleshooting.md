@@ -34,6 +34,12 @@ The setting is the source of truth: on every start the app re-creates or removes
 | Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `com.example.lurky` |
 | Linux | `~/.config/autostart/com.example.lurky.desktop` |
 
+## Tray icon
+
+The icon sits in the macOS menu bar, the Windows notification area or the Linux status area. Its menu has Open and Quit; on Windows and Linux a left click opens the window.
+
+On Linux the icon uses the StatusNotifierItem D-Bus protocol (KDE, Xfce, most panels). Stock GNOME shows it only with an AppIndicator extension. Without a host the app logs `tray icon unavailable` or shows no icon; launch `lurky` again to open the window.
+
 ## Single instance
 
 A second launch hands over to the running instance (which shows its window) and exits. The running instance listens on:
@@ -54,7 +60,7 @@ For tests and measurements only.
 
 | Variable | Effect |
 |---|---|
-| `LURKY_PROFILE_DIR=<dir>` | Keeps settings (`<dir>/config`), logs (`<dir>/data/logs`) and the single-instance socket (`<dir>/instance.sock`; a pipe named after the dir on Windows) inside `<dir>`, and leaves OS login items untouched. Lets a test instance run next to your real one. |
+| `LURKY_PROFILE_DIR=<dir>` | Keeps settings (`<dir>/config`), logs (`<dir>/data/logs`) and the single-instance socket (`<dir>/instance.sock`; a pipe named after the dir on Windows) inside `<dir>`, and leaves OS login items untouched. Lets a test instance run next to your real one; it shows its own tray icon. |
 | `LURKY_BACKGROUND=1` | Opens the main window without taking focus: on macOS the app hands focus back to the previously active app once the window is shown. Not supported on Windows and Linux (iced does not expose winit's `active` flag; on Wayland the compositor decides anyway). |
 
 `cargo xtask footprint` sets both; the integration tests use `LURKY_PROFILE_DIR`. A running instance also accepts `close-window` on its socket (Unix: `echo close-window | nc -U <socket>`), which `cargo xtask footprint` uses to close the window.

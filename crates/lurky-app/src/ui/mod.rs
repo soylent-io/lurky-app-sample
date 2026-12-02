@@ -2,6 +2,7 @@
 
 pub mod about;
 pub mod style;
+pub mod tray_icon;
 
 use iced::widget::{
     button, center, checkbox, column, container, opaque, pick_list, row, space, stack, text,
@@ -12,7 +13,9 @@ use lurky_core::settings::{Settings, ThemePreference};
 use crate::app::Message;
 use style::STYLE;
 
-/// Full app name: window title, About dialog.
+/// Name in menus ("Quit Lurky").
+pub const NAME: &str = "Lurky";
+/// Full app name: window title, About dialog, tray tooltip.
 pub const APP_NAME: &str = "Lurky - Sample App";
 /// Short name where space is tight.
 pub const SHORT_NAME: &str = "lurky";

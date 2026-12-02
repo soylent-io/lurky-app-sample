@@ -14,6 +14,7 @@ use lurky_core::launch::LaunchOptions;
 use lurky_core::settings::SettingsStore;
 use lurky_platform::autostart::{self, AutoLaunchItems};
 use lurky_platform::single_instance::{self, Instance, InstanceKey, Request};
+use lurky_platform::tray::{self, TrayEvent};
 
 use crate::app::{App, Deps, Message, Options};
 
@@ -58,7 +59,7 @@ pub fn run() -> ExitCode {
     let store = SettingsStore::new(dirs.settings_file());
     let settings = store.load();
 
-    // OS events (second launch, macOS Dock/Quit) arrive on other threads.
+    // OS events (second launch, tray, macOS Dock/Quit) arrive on other threads.
     let (tx, rx) = futures::channel::mpsc::unbounded();
     let instance = primary.and_then(|primary| {
         let tx = tx.clone();
@@ -79,10 +80,12 @@ pub fn run() -> ExitCode {
     }
     let os_events = Arc::new(Mutex::new(Some(rx)));
 
+    let _tray = tray::RemoveOnDrop;
     let result = iced::daemon(
         move || {
             #[cfg(target_os = "macos")]
             install_macos_hooks(tx.clone());
+            install_tray(tx.clone());
             let (app, effects) = App::boot(Deps {
                 store: store.clone(),
                 settings: settings.clone(),
@@ -133,6 +136,28 @@ pub(crate) fn reconcile_start_at_login(enabled: bool) -> std::io::Result<autosta
     Ok(change)
 }
 
+fn install_tray(tx: futures::channel::mpsc::UnboundedSender<Message>) {
+    let contents = tray::Contents {
+        tooltip: ui::APP_NAME,
+        open_label: &format!("Open {}", ui::NAME),
+        quit_label: &format!("Quit {}", ui::NAME),
+        icon_rgba: ui::tray_icon::rgba(tray::ICON_SIZE),
+    };
+    let installed = tray::install(contents, move |event| {
+        let _ = tx.unbounded_send(tray_message(event));
+    });
+    if let Err(e) = installed {
+        tracing::warn!(error = %e, "tray icon unavailable");
+    }
+}
+
+fn tray_message(event: TrayEvent) -> Message {
+    match event {
+        TrayEvent::Activate => Message::Activate,
+        TrayEvent::Quit => Message::Quit,
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn install_macos_hooks(tx: futures::channel::mpsc::UnboundedSender<Message>) {
     use lurky_platform::macos::{AppEvent, install_app_hooks};
@@ -143,4 +168,18 @@ fn install_macos_hooks(tx: futures::channel::mpsc::UnboundedSender<Message>) {
         };
         let _ = tx.unbounded_send(message);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tray_events_map_to_messages() {
+        assert!(matches!(
+            tray_message(TrayEvent::Activate),
+            Message::Activate
+        ));
+        assert!(matches!(tray_message(TrayEvent::Quit), Message::Quit));
+    }
 }
