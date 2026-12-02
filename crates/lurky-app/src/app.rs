@@ -1009,21 +1009,26 @@ mod tests {
         assert_eq!(app.core_state().pings, 1);
     }
 
+    fn finds(app: &App, id: window::Id, text: &str) -> bool {
+        iced_test::simulator(app.view(id)).find(text).is_ok()
+    }
+
     #[test]
     fn about_dialog_shows_version() {
         let version = format!("Version {}", env!("CARGO_PKG_VERSION"));
         let (mut app, _dir) = app();
         let id = open(&mut app);
 
+        assert!(!finds(&app, id, &version));
+        app.update(Message::ShowAbout(true));
+        assert!(finds(&app, id, &version), "About shows {version}");
+
         let mut ui = iced_test::simulator(app.view(id));
-        assert!(ui.find(version.as_str()).is_err());
-        ui.click("About").unwrap();
+        ui.click("Close").unwrap();
         for message in ui.into_messages() {
             app.update(message);
         }
-
-        let mut ui = iced_test::simulator(app.view(id));
-        assert!(ui.find(version.as_str()).is_ok(), "About shows {version}");
+        assert!(!finds(&app, id, &version), "Close hides About");
     }
 
     mod tray;

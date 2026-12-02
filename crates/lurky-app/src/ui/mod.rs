@@ -24,7 +24,8 @@ pub struct MainView<'a> {
     pub show_about: bool,
     /// macOS: offer "Menu bar only".
     pub menu_bar_only_setting: bool,
-    /// No tray icon: why, and how to get one.
+    /// No tray icon: why, and how to get one. About and Quit then show in
+    /// the window, as there is no tray menu to offer them.
     pub tray_hint: Option<String>,
 }
 
@@ -70,24 +71,40 @@ pub fn main_window<'a>(view: &MainView<'a>) -> Element<'a, Message> {
         );
     }
 
-    let content = column![
+    let mut content = column![
         text(APP_NAME).size(STYLE.title_size),
         // Empty content area; put your own views here.
         container(space()).width(Length::Fill).height(Length::Fill),
         settings,
-        row![
-            space::horizontal(),
-            button(text("About").size(STYLE.text_size)).on_press(Message::ShowAbout(true)),
-            button(text("Quit").size(STYLE.text_size)).on_press(Message::Quit),
-        ]
-        .spacing(STYLE.spacing),
     ]
     .spacing(STYLE.spacing)
     .padding(STYLE.padding);
+    if view.tray_hint.is_some() {
+        content = content.push(
+            row![
+                space::horizontal(),
+                button(text("About").size(STYLE.text_size)).on_press(Message::ShowAbout(true)),
+                button(text("Quit").size(STYLE.text_size)).on_press(Message::Quit),
+            ]
+            .spacing(STYLE.spacing),
+        );
+    }
 
     if view.show_about {
-        stack![content, opaque(center(about::dialog()))].into()
+        modal(content, about::dialog())
     } else {
         content.into()
     }
+}
+
+/// `dialog` centered over `content`, which cannot be used meanwhile.
+fn modal<'a>(
+    content: impl Into<Element<'a, Message>>,
+    dialog: Element<'a, Message>,
+) -> Element<'a, Message> {
+    stack![
+        content.into(),
+        opaque(center(dialog).padding(STYLE.padding))
+    ]
+    .into()
 }

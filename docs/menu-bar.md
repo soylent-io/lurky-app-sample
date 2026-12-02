@@ -8,8 +8,10 @@ Lurky lives in the macOS menu bar, the Windows notification area and the Linux s
 |---|---|
 | Summary | `Ready`, or `Settings not saved` after a failed save (not clickable) |
 | Open window | Opens or focuses the main window |
-| About… | Opens the main window with the About dialog |
+| About Lurky… | Opens the main window with the About dialog |
 | Quit | |
+
+About and Quit are only in the tray menu; without a tray icon (Linux with no tray host) they are at the bottom of the main window.
 
 Clicking the icon: macOS opens the menu on any click. Windows and Linux open the main window on a left (primary) click and the menu on a right click.
 

@@ -42,7 +42,7 @@ pub fn menu(save_failed: bool) -> TrayMenu {
             MenuItem::action(SUMMARY, summary(save_failed), false),
             MenuItem::separator(),
             MenuItem::action(OPEN, "Open window", true),
-            MenuItem::action(ABOUT, "About…", true),
+            MenuItem::action(ABOUT, "About Lurky…", true),
             MenuItem::separator(),
             MenuItem::action(QUIT, "Quit", true),
         ],
@@ -92,7 +92,7 @@ mod tests {
             [
                 ("Ready", false),
                 ("Open window", true),
-                ("About…", true),
+                ("About Lurky…", true),
                 ("Quit", true),
             ]
         );

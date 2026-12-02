@@ -61,10 +61,6 @@ fn opened(app: &mut App) -> window::Id {
     id
 }
 
-fn finds(app: &App, id: window::Id, text: &str) -> bool {
-    iced_test::simulator(app.view(id)).find(text).is_ok()
-}
-
 fn hidden_dock() -> Effect {
     Effect::SetDockIcon {
         visible: false,
@@ -208,6 +204,21 @@ fn without_tray_the_window_opens_and_closing_it_quits() {
         s.app.update(Message::CreateTray),
         [shown_dock(true), Effect::OpenWindow]
     );
+}
+
+#[test]
+fn about_and_quit_buttons_only_without_tray() {
+    for (tray, buttons) in [
+        (Ok(()), false),
+        (Err(Unavailable::NoHost("no watcher".into())), true),
+    ] {
+        let mut s = tray_app(Os::Linux, tray, Settings::default());
+        s.app.update(Message::CreateTray);
+        let id = opened(&mut s.app);
+        for label in ["About", "Quit"] {
+            assert_eq!(finds(&s.app, id, label), buttons, "{label}");
+        }
+    }
 }
 
 #[test]
