@@ -4,7 +4,7 @@ context: |
   Minimal native desktop app template named "Lurky - Sample App" (short name `lurky`, app id `com.example.lurky`, binary `lurky`), MIT licensed (`LICENSE`, workspace `license = "MIT"`), version 0.1.0. Native Rust app, no Electron and no webview.
   UI: iced 0.14, `iced::daemon` so the app runs with no window open; tiny-skia software renderer.
   Targets: macOS, Windows 10/11, Linux (X11 and Wayland).
-  Footprint targets live in `footprint-targets.md`: desired values, not hard limits. `cargo xtask footprint` measures and reports them; a miss is a warning, never a failed build.
+  Footprint targets live in `footprint-targets.md`: desired values, not hard limits. Measured only on demand with `cargo xtask footprint`, never in CI or release builds; a miss is a warning.
   Shared architecture lives in openspec/references/architecture.md.
 
 rules:
