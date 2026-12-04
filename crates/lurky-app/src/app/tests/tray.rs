@@ -50,14 +50,21 @@ fn last_menu(s: &Setup) -> TrayMenu {
         .expect("a menu was set")
 }
 
+/// The menu's summary line.
+fn summary_line(s: &Setup) -> String {
+    let menu = last_menu(s);
+    let item = menu.items.iter().find(|i| i.id == "summary");
+    item.expect("a summary line").label.clone()
+}
+
 fn pick(app: &mut App, id: &str) -> Vec<Effect> {
     app.update(Message::Tray(TrayEvent::Menu(id.into())))
 }
 
-/// The window requested earlier finished opening.
-fn opened(app: &mut App) -> window::Id {
+/// The `kind` window requested earlier finished opening.
+fn opened(app: &mut App, kind: WindowKind) -> window::Id {
     let id = window::Id::unique();
-    app.update(Message::WindowOpened(id));
+    app.update(Message::WindowOpened(kind, id));
     id
 }
 
@@ -101,7 +108,7 @@ fn tray_is_created_by_the_first_message_after_boot() {
 fn menu_and_status_follow_save_errors_and_skip_identical_updates() {
     let mut s = linux();
     let _rx = with_core(&mut s.app);
-    assert_eq!(last_menu(&s).items[0].label, "Ready");
+    assert_eq!(summary_line(&s), "Ready");
     let first = s.changes.lock().unwrap()[0].clone();
     assert_eq!(first.icon, Some(status::icon(Os::Linux, false)));
     assert_eq!(first.title, Some(None));
@@ -109,7 +116,7 @@ fn menu_and_status_follow_save_errors_and_skip_identical_updates() {
 
     s.app
         .update(Message::Core(worker::Event::SaveFailed("disk full".into())));
-    assert_eq!(last_menu(&s).items[0].label, "Settings not saved");
+    assert_eq!(summary_line(&s), "Settings not saved");
     let badge = s.changes.lock().unwrap().last().cloned().unwrap();
     assert_eq!(
         badge,
@@ -122,7 +129,7 @@ fn menu_and_status_follow_save_errors_and_skip_identical_updates() {
 
     // The next save clears the badge; repeating it changes nothing.
     s.app.update(Message::ThemeChanged(ThemePreference::Dark));
-    assert_eq!(last_menu(&s).items[0].label, "Ready");
+    assert_eq!(summary_line(&s), "Ready");
     let (menus, changes) = (
         s.menus.lock().unwrap().len(),
         s.changes.lock().unwrap().len(),
@@ -135,9 +142,13 @@ fn menu_and_status_follow_save_errors_and_skip_identical_updates() {
 #[test]
 fn menu_actions_open_the_window_show_about_and_quit() {
     let mut s = linux();
-    assert_eq!(s.boot[1], Effect::OpenWindow, "opening since boot");
+    assert_eq!(
+        s.boot[1],
+        Effect::OpenWindow(WindowKind::Main),
+        "opening since boot"
+    );
     assert_eq!(pick(&mut s.app, "open"), [], "already opening");
-    let id = opened(&mut s.app);
+    let id = opened(&mut s.app, WindowKind::Main);
     assert_eq!(pick(&mut s.app, "open"), [Effect::FocusWindow(id)]);
     assert_eq!(
         s.app.update(Message::Tray(TrayEvent::Activate)),
@@ -146,14 +157,14 @@ fn menu_actions_open_the_window_show_about_and_quit() {
     );
     assert_eq!(pick(&mut s.app, "summary"), [], "no action");
 
-    assert!(!s.app.show_about);
-    assert_eq!(pick(&mut s.app, "about"), [Effect::FocusWindow(id)]);
-    assert!(s.app.show_about);
+    assert_eq!(
+        pick(&mut s.app, "about"),
+        [Effect::OpenWindow(WindowKind::About)]
+    );
 
     let effects = pick(&mut s.app, "quit");
     assert!(effects.contains(&Effect::StartQuitTimer), "{effects:?}");
-    assert_eq!(pick(&mut s.app, "about"), []);
-    assert!(!s.app.show_about, "no About while quitting");
+    assert_eq!(pick(&mut s.app, "about"), [], "no About while quitting");
 }
 
 #[test]
@@ -167,7 +178,7 @@ fn quitting_removes_the_tray() {
 #[test]
 fn close_with_tray_keeps_running() {
     let mut s = linux();
-    let id = opened(&mut s.app);
+    let id = opened(&mut s.app, WindowKind::Main);
     assert_eq!(
         s.app.update(Message::CloseRequested(id)),
         [Effect::CloseWindow(id)]
@@ -182,7 +193,7 @@ fn without_tray_the_window_opens_and_closing_it_quits() {
     for close in [Message::CloseRequested, Message::WindowClosed] {
         let mut s = tray_app(Os::Linux, no_host(), Settings::default());
         assert_eq!(s.app.update(Message::CreateTray), [], "opening since boot");
-        let id = opened(&mut s.app);
+        let id = opened(&mut s.app, WindowKind::Main);
         let effects = s.app.update(close(id));
         assert!(effects.contains(&Effect::StartQuitTimer), "{effects:?}");
         assert_eq!(s.app.lifecycle, Lifecycle::Quitting);
@@ -190,9 +201,9 @@ fn without_tray_the_window_opens_and_closing_it_quits() {
     // The footprint tool's close-window request only closes.
     let mut s = tray_app(Os::Linux, no_host(), Settings::default());
     s.app.update(Message::CreateTray);
-    let id = opened(&mut s.app);
+    let id = opened(&mut s.app, WindowKind::Main);
     assert_eq!(
-        s.app.update(Message::CloseMainWindow),
+        s.app.update(Message::CloseWindow(WindowKind::Main)),
         [Effect::CloseWindow(id)]
     );
     assert_eq!(s.app.lifecycle, Lifecycle::Running);
@@ -202,7 +213,7 @@ fn without_tray_the_window_opens_and_closing_it_quits() {
     assert_eq!(s.boot, [Effect::CreateTray]);
     assert_eq!(
         s.app.update(Message::CreateTray),
-        [shown_dock(true), Effect::OpenWindow]
+        [shown_dock(true), Effect::OpenWindow(WindowKind::Main)]
     );
 }
 
@@ -214,7 +225,7 @@ fn about_and_quit_buttons_only_without_tray() {
     ] {
         let mut s = tray_app(Os::Linux, tray, Settings::default());
         s.app.update(Message::CreateTray);
-        let id = opened(&mut s.app);
+        let id = opened(&mut s.app, WindowKind::Main);
         for label in ["About", "Quit"] {
             assert_eq!(finds(&s.app, id, label), buttons, "{label}");
         }
@@ -235,7 +246,7 @@ fn settings_explain_a_missing_tray() {
     ] {
         let mut s = tray_app(Os::Linux, tray, Settings::default());
         s.app.update(Message::CreateTray);
-        let id = opened(&mut s.app);
+        let id = opened(&mut s.app, WindowKind::Main);
         for text in [crate::tray::NO_TRAY_HINT, failed] {
             assert_eq!(finds(&s.app, id, text), hint == Some(text), "{text}");
         }
@@ -249,12 +260,23 @@ fn macos_menu_bar_only_launch_has_no_window_and_no_dock_icon() {
     assert_eq!(s.boot, [Effect::CreateTray]);
     assert_eq!(s.app.update(Message::CreateTray), [hidden_dock()]);
 
+    // About alone shows the Dock icon too.
+    assert_eq!(
+        pick(&mut s.app, "about"),
+        [shown_dock(true), Effect::OpenWindow(WindowKind::About)]
+    );
+    let about = opened(&mut s.app, WindowKind::About);
+    assert_eq!(
+        s.app.update(Message::CloseRequested(about)),
+        [hidden_dock(), Effect::CloseWindow(about)]
+    );
+
     // Opening the window shows the Dock icon first; closing it hides it.
     assert_eq!(
         pick(&mut s.app, "open"),
-        [shown_dock(true), Effect::OpenWindow]
+        [shown_dock(true), Effect::OpenWindow(WindowKind::Main)]
     );
-    let id = opened(&mut s.app);
+    let id = opened(&mut s.app, WindowKind::Main);
     assert_eq!(
         s.app.update(Message::CloseRequested(id)),
         [hidden_dock(), Effect::CloseWindow(id)]
@@ -267,7 +289,7 @@ fn macos_menu_bar_only_off_keeps_the_dock_icon() {
     s.app.update(Message::CreateTray);
     let _rx = with_core(&mut s.app);
     s.app.update(Message::Tray(TrayEvent::Activate));
-    let id = opened(&mut s.app);
+    let id = opened(&mut s.app, WindowKind::Main);
     assert!(finds(&s.app, id, ui::MENU_BAR_ONLY));
     let mut ui = iced_test::simulator(s.app.view(id));
     ui.click(ui::MENU_BAR_ONLY).unwrap();
@@ -290,7 +312,10 @@ fn macos_menu_bar_only_off_keeps_the_dock_icon() {
             ..Settings::default()
         },
     );
-    assert_eq!(s.boot, [Effect::CreateTray, Effect::OpenWindow]);
+    assert_eq!(
+        s.boot,
+        [Effect::CreateTray, Effect::OpenWindow(WindowKind::Main)]
+    );
     assert_eq!(s.app.update(Message::CreateTray), [shown_dock(true)]);
 }
 
@@ -308,6 +333,6 @@ fn background_launch_never_activates_for_the_dock_icon() {
     app.update(Message::CreateTray);
     assert_eq!(
         app.update(Message::Activate),
-        [shown_dock(false), Effect::OpenWindow]
+        [shown_dock(false), Effect::OpenWindow(WindowKind::Main)]
     );
 }

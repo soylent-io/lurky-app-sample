@@ -30,17 +30,19 @@ pub enum Message {
     Reopen,
     /// macOS: Quit from the app menu, Dock or logout; needs a terminate reply.
     TerminateRequested,
-    WindowOpened(window::Id),
+    WindowOpened(WindowKind, window::Id),
     CloseRequested(window::Id),
-    /// Close the main window if it is open (single-instance `close-window` request).
-    CloseMainWindow,
+    /// Close this kind of window if it is open, never quitting (About's
+    /// Close button, single-instance `close-window` request).
+    CloseWindow(WindowKind),
     WindowClosed(window::Id),
     WindowFocused,
     OsThemeDetected(Theme),
     ThemeChanged(ThemePreference),
     Quit,
     QuitTimedOut,
-    ShowAbout(bool),
+    /// Open or focus a window (About button, tests).
+    ShowWindow(WindowKind),
     StartAtLoginToggled(bool),
     StartAtLoginApplied(Result<(), String>),
     MenuBarOnlyToggled(bool),
@@ -52,7 +54,7 @@ pub enum Message {
 /// Side effects requested by [`App::update`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
-    OpenWindow,
+    OpenWindow(WindowKind),
     FocusWindow(window::Id),
     CloseWindow(window::Id),
     DetectTheme,
@@ -73,11 +75,76 @@ pub enum Effect {
     },
 }
 
+/// The app's windows, at most one of each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MainWindow {
+pub enum WindowKind {
+    Main,
+    About,
+}
+
+impl WindowKind {
+    /// Every kind, in declaration order (`kind as usize` indexes [`Windows`]).
+    const ALL: [Self; 2] = [Self::Main, Self::About];
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Main => ui::APP_NAME,
+            Self::About => ui::about::TITLE,
+        }
+    }
+
+    fn settings(self) -> window::Settings {
+        let (size, min_size, resizable) = match self {
+            Self::Main => (Size::new(480.0, 360.0), Some(Size::new(360.0, 280.0)), true),
+            Self::About => (Size::new(360.0, 440.0), None, false),
+        };
+        window::Settings {
+            size,
+            min_size,
+            resizable,
+            exit_on_close_request: false,
+            // Wayland app_id / X11 WM_CLASS: links the window to `<APP_ID>.desktop`
+            // (icon and name in the dock and window switcher).
+            #[cfg(target_os = "linux")]
+            platform_specific: window::settings::PlatformSpecific {
+                application_id: lurky_core::dirs::APP_ID.to_owned(),
+                ..Default::default()
+            },
+            ..window::Settings::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WindowState {
+    #[default]
     Closed,
     Opening,
     Open(window::Id),
+}
+
+/// Each kind's state, indexed by `WindowKind as usize`.
+#[derive(Debug, Clone, Copy, Default)]
+struct Windows([WindowState; WindowKind::ALL.len()]);
+
+impl Windows {
+    fn get(&self, kind: WindowKind) -> WindowState {
+        self.0[kind as usize]
+    }
+
+    fn set(&mut self, kind: WindowKind, state: WindowState) {
+        self.0[kind as usize] = state;
+    }
+
+    fn kind_of(&self, id: window::Id) -> Option<WindowKind> {
+        WindowKind::ALL
+            .into_iter()
+            .find(|&kind| self.get(kind) == WindowState::Open(id))
+    }
+
+    fn any(&self) -> bool {
+        self.0.iter().any(|&state| state != WindowState::Closed)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,7 +202,7 @@ impl Deps {
 }
 
 pub struct App {
-    window: MainWindow,
+    windows: Windows,
     lifecycle: Lifecycle,
     /// macOS asked to terminate and waits for our reply.
     terminate_pending: bool,
@@ -147,7 +214,6 @@ pub struct App {
     unsaved: bool,
     start_at_login_error: Option<String>,
     save_error: Option<String>,
-    show_about: bool,
     /// Detected OS theme; `None` until detected.
     os_theme: Option<Theme>,
     options: Options,
@@ -164,7 +230,7 @@ pub struct App {
 impl App {
     pub fn new(deps: Deps) -> Self {
         Self {
-            window: MainWindow::Closed,
+            windows: Windows::default(),
             lifecycle: Lifecycle::Running,
             terminate_pending: false,
             core: None,
@@ -174,7 +240,6 @@ impl App {
             unsaved: false,
             start_at_login_error: None,
             save_error: None,
-            show_about: false,
             os_theme: None,
             options: deps.options,
             instance: deps.instance,
@@ -193,7 +258,7 @@ impl App {
         let mut app = Self::new(deps);
         let mut effects = vec![Effect::CreateTray];
         if !app.menu_bar_only() {
-            effects.extend(app.show_window());
+            effects.extend(app.show(WindowKind::Main));
         }
         if app.options.manage_login_items {
             effects.push(Effect::ApplyStartAtLogin(app.settings.start_at_login));
@@ -201,8 +266,8 @@ impl App {
         (app, effects)
     }
 
-    pub fn window(&self) -> MainWindow {
-        self.window
+    pub fn window(&self, kind: WindowKind) -> WindowState {
+        self.windows.get(kind)
     }
 
     pub fn core_state(&self) -> &AppState {
@@ -245,7 +310,7 @@ impl App {
     fn handle(&mut self, message: Message) -> Vec<Effect> {
         match message {
             Message::Core(event) => self.on_core_event(event),
-            Message::Activate | Message::Reopen => self.show_window(),
+            Message::Activate | Message::Reopen => self.show(WindowKind::Main),
             Message::TerminateRequested => {
                 self.terminate_pending = true;
                 if self.lifecycle == Lifecycle::Done {
@@ -254,11 +319,11 @@ impl App {
                     self.quit()
                 }
             }
-            Message::WindowOpened(id) if self.lifecycle != Lifecycle::Running => {
+            Message::WindowOpened(_, id) if self.lifecycle != Lifecycle::Running => {
                 vec![Effect::CloseWindow(id)]
             }
-            Message::WindowOpened(id) => {
-                self.window = MainWindow::Open(id);
+            Message::WindowOpened(kind, id) => {
+                self.windows.set(kind, WindowState::Open(id));
                 let mut effects = self.detect_theme();
                 // macOS does not activate the app for a new window: opened from
                 // the tray it would sit behind the active app.
@@ -270,9 +335,8 @@ impl App {
                 effects
             }
             Message::CloseRequested(id) => self.close_window(id),
-            // A tool request (footprint runs): closes, never quits.
-            Message::CloseMainWindow => match self.window {
-                MainWindow::Open(id) => self.close(id, false),
+            Message::CloseWindow(kind) => match self.windows.get(kind) {
+                WindowState::Open(id) => self.close(id, false),
                 _ => vec![],
             },
             Message::WindowClosed(id) => self.forget_window(id, true),
@@ -293,10 +357,7 @@ impl App {
                 }
                 self.finish_quit()
             }
-            Message::ShowAbout(show) => {
-                self.show_about = show;
-                vec![]
-            }
+            Message::ShowWindow(kind) => self.show(kind),
             Message::StartAtLoginToggled(enabled) => {
                 self.settings.start_at_login = enabled;
                 self.start_at_login_error = None;
@@ -352,17 +413,18 @@ impl App {
         }
     }
 
-    fn show_window(&mut self) -> Vec<Effect> {
-        match self.window {
+    /// Opens or focuses the `kind` window.
+    fn show(&mut self, kind: WindowKind) -> Vec<Effect> {
+        match self.windows.get(kind) {
             _ if self.lifecycle != Lifecycle::Running => vec![],
-            MainWindow::Closed => {
-                self.window = MainWindow::Opening;
-                vec![Effect::OpenWindow]
+            WindowState::Closed => {
+                self.windows.set(kind, WindowState::Opening);
+                vec![Effect::OpenWindow(kind)]
             }
-            MainWindow::Opening => vec![],
+            WindowState::Opening => vec![],
             // A background (dev/test) instance never takes focus.
-            MainWindow::Open(_) if self.options.background => vec![],
-            MainWindow::Open(id) => vec![Effect::FocusWindow(id)],
+            WindowState::Open(_) if self.options.background => vec![],
+            WindowState::Open(id) => vec![Effect::FocusWindow(id)],
         }
     }
 
@@ -386,7 +448,7 @@ impl App {
             Err(e) => {
                 tracing::warn!(reason = %e, "running without a tray icon");
                 self.tray = TrayState::Absent(e);
-                self.show_window()
+                self.show(WindowKind::Main)
             }
         }
     }
@@ -420,13 +482,8 @@ impl App {
             return vec![];
         };
         match action {
-            MenuAction::OpenWindow => self.show_window(),
-            MenuAction::About => {
-                let effects = self.show_window();
-                // Not while quitting: no window will open.
-                self.show_about = self.lifecycle == Lifecycle::Running;
-                effects
-            }
+            MenuAction::OpenWindow => self.show(WindowKind::Main),
+            MenuAction::About => self.show(WindowKind::About),
             MenuAction::Quit => self.quit(),
         }
     }
@@ -436,7 +493,7 @@ impl App {
         if self.os != Os::MacOs || self.lifecycle != Lifecycle::Running {
             return vec![];
         }
-        let any_window = self.window != MainWindow::Closed;
+        let any_window = self.windows.any();
         let visible = tray::dock_icon_visible(self.settings.menu_bar_only, any_window);
         if self.dock_icon == Some(visible) {
             return vec![];
@@ -460,12 +517,15 @@ impl App {
 
     /// Without a tray, closing the main window quits (if `quit_without_tray`).
     fn forget_window(&mut self, id: window::Id, quit_without_tray: bool) -> Vec<Effect> {
-        if self.window == MainWindow::Open(id) {
-            self.window = MainWindow::Closed;
-            self.show_about = false;
-            if quit_without_tray && matches!(self.tray, TrayState::Absent(_)) {
-                return self.quit();
-            }
+        let Some(kind) = self.windows.kind_of(id) else {
+            return vec![];
+        };
+        self.windows.set(kind, WindowState::Closed);
+        if kind == WindowKind::Main
+            && quit_without_tray
+            && matches!(self.tray, TrayState::Absent(_))
+        {
+            return self.quit();
         }
         vec![]
     }
@@ -491,8 +551,10 @@ impl App {
             instance.release();
         }
         let mut effects = Vec::new();
-        if let MainWindow::Open(id) = self.window {
-            effects.extend(self.close_window(id));
+        for kind in WindowKind::ALL {
+            if let WindowState::Open(id) = self.windows.get(kind) {
+                effects.extend(self.close_window(id));
+            }
         }
         effects.push(Effect::StartQuitTimer);
         // Without a core yet, `Ready` stops it.
@@ -532,9 +594,9 @@ impl App {
     /// Turns effects into iced tasks.
     pub fn perform(effects: Vec<Effect>) -> Task<Message> {
         Task::batch(effects.into_iter().map(|effect| match effect {
-            Effect::OpenWindow => {
-                let (_, open) = window::open(main_window_settings());
-                open.map(Message::WindowOpened)
+            Effect::OpenWindow(kind) => {
+                let (_, open) = window::open(kind.settings());
+                open.map(move |id| Message::WindowOpened(kind, id))
             }
             Effect::FocusWindow(id) => window::gain_focus(id),
             Effect::CloseWindow(id) => window::close(id),
@@ -595,34 +657,35 @@ impl App {
         Subscription::batch([core].into_iter().chain(windows).chain(keys))
     }
 
-    pub fn view(&self, _window: window::Id) -> Element<'_, Message> {
+    pub fn title(&self, id: window::Id) -> String {
+        self.windows
+            .kind_of(id)
+            .unwrap_or(WindowKind::Main)
+            .title()
+            .to_owned()
+    }
+
+    /// A window not (or no longer) tracked, between opening and
+    /// `WindowOpened` or while closing, stays empty.
+    pub fn view(&self, id: window::Id) -> Element<'_, Message> {
+        match self.windows.kind_of(id) {
+            Some(WindowKind::Main) => self.main_view(),
+            Some(WindowKind::About) => ui::about::view(),
+            None => iced::widget::space().into(),
+        }
+    }
+
+    fn main_view(&self) -> Element<'_, Message> {
         ui::main_window(&ui::MainView {
             settings: &self.settings,
             start_at_login_error: self.start_at_login_error.as_deref(),
             save_error: self.save_error.as_deref(),
-            show_about: self.show_about,
             menu_bar_only_setting: self.os == Os::MacOs,
             tray_hint: match &self.tray {
                 TrayState::Absent(reason) => Some(tray::no_tray_hint(reason)),
                 _ => None,
             },
         })
-    }
-}
-
-fn main_window_settings() -> window::Settings {
-    window::Settings {
-        size: Size::new(480.0, 360.0),
-        min_size: Some(Size::new(360.0, 280.0)),
-        exit_on_close_request: false,
-        // Wayland app_id / X11 WM_CLASS: links the window to `<APP_ID>.desktop`
-        // (icon and name in the dock and window switcher).
-        #[cfg(target_os = "linux")]
-        platform_specific: window::settings::PlatformSpecific {
-            application_id: lurky_core::dirs::APP_ID.to_owned(),
-            ..Default::default()
-        },
-        ..window::Settings::default()
     }
 }
 
@@ -676,10 +739,13 @@ mod tests {
 
     /// Opens the main window and returns its id.
     fn open(app: &mut App) -> window::Id {
-        assert_eq!(app.update(Message::Activate), [Effect::OpenWindow]);
+        assert_eq!(
+            app.update(Message::Activate),
+            [Effect::OpenWindow(WindowKind::Main)]
+        );
         let id = window::Id::unique();
         assert_eq!(
-            app.update(Message::WindowOpened(id)),
+            app.update(Message::WindowOpened(WindowKind::Main, id)),
             [Effect::DetectTheme, Effect::FocusWindow(id)]
         );
         id
@@ -693,11 +759,13 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn main_window_uses_the_desktop_entry_id() {
-        assert_eq!(
-            main_window_settings().platform_specific.application_id,
-            lurky_core::dirs::APP_ID
-        );
+    fn windows_use_the_desktop_entry_id() {
+        for kind in WindowKind::ALL {
+            assert_eq!(
+                kind.settings().platform_specific.application_id,
+                lurky_core::dirs::APP_ID
+            );
+        }
     }
 
     #[test]
@@ -705,7 +773,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(
             App::boot(deps(&dir)).1,
-            [Effect::CreateTray, Effect::OpenWindow]
+            [Effect::CreateTray, Effect::OpenWindow(WindowKind::Main)]
         );
 
         let mut managed = deps(&dir);
@@ -715,7 +783,7 @@ mod tests {
             App::boot(managed).1,
             [
                 Effect::CreateTray,
-                Effect::OpenWindow,
+                Effect::OpenWindow(WindowKind::Main),
                 Effect::ApplyStartAtLogin(true)
             ]
         );
@@ -724,8 +792,11 @@ mod tests {
     #[test]
     fn opening_window_is_not_duplicated() {
         let (mut app, _dir) = app();
-        assert_eq!(app.update(Message::Activate), [Effect::OpenWindow]);
-        assert_eq!(app.window(), MainWindow::Opening);
+        assert_eq!(
+            app.update(Message::Activate),
+            [Effect::OpenWindow(WindowKind::Main)]
+        );
+        assert_eq!(app.window(WindowKind::Main), WindowState::Opening);
         assert_eq!(app.update(Message::Reopen), []);
     }
 
@@ -733,9 +804,12 @@ mod tests {
     fn activate_and_reopen_open_or_focus_window() {
         for message in [Message::Activate, Message::Reopen] {
             let (mut app, _dir) = app();
-            assert_eq!(app.update(message.clone()), [Effect::OpenWindow]);
+            assert_eq!(
+                app.update(message.clone()),
+                [Effect::OpenWindow(WindowKind::Main)]
+            );
             let id = window::Id::unique();
-            app.update(Message::WindowOpened(id));
+            app.update(Message::WindowOpened(WindowKind::Main, id));
             assert_eq!(app.update(message), [Effect::FocusWindow(id)]);
         }
     }
@@ -752,7 +826,10 @@ mod tests {
         });
         app.update(Message::Activate);
         assert_eq!(
-            app.update(Message::WindowOpened(window::Id::unique())),
+            app.update(Message::WindowOpened(
+                WindowKind::Main,
+                window::Id::unique()
+            )),
             [Effect::DetectTheme, Effect::ReturnFocus]
         );
         assert_eq!(app.update(Message::Activate), []);
@@ -766,18 +843,21 @@ mod tests {
             app.update(Message::CloseRequested(id)),
             [Effect::CloseWindow(id)]
         );
-        assert_eq!(app.window(), MainWindow::Closed);
+        assert_eq!(app.window(WindowKind::Main), WindowState::Closed);
         // Still running: a relaunch creates a new window.
-        assert_eq!(app.update(Message::Activate), [Effect::OpenWindow]);
+        assert_eq!(
+            app.update(Message::Activate),
+            [Effect::OpenWindow(WindowKind::Main)]
+        );
     }
 
     #[test]
     fn close_main_window_closes_only_when_open() {
         let (mut app, _dir) = app();
-        assert_eq!(app.update(Message::CloseMainWindow), []);
+        assert_eq!(app.update(Message::CloseWindow(WindowKind::Main)), []);
         let id = open(&mut app);
         assert_eq!(
-            app.update(Message::CloseMainWindow),
+            app.update(Message::CloseWindow(WindowKind::Main)),
             [Effect::CloseWindow(id)]
         );
     }
@@ -787,7 +867,7 @@ mod tests {
         let (mut app, _dir) = app();
         let id = open(&mut app);
         app.update(Message::WindowClosed(id));
-        assert_eq!(app.window(), MainWindow::Closed);
+        assert_eq!(app.window(WindowKind::Main), WindowState::Closed);
     }
 
     #[test]
@@ -807,7 +887,7 @@ mod tests {
         assert_eq!(app.update(Message::WindowFocused), []);
         let id = window::Id::unique();
         assert_eq!(
-            app.update(Message::WindowOpened(id)),
+            app.update(Message::WindowOpened(WindowKind::Main, id)),
             [Effect::FocusWindow(id)]
         );
     }
@@ -889,7 +969,7 @@ mod tests {
         app.update(Message::Quit);
         let id = window::Id::unique();
         assert_eq!(
-            app.update(Message::WindowOpened(id)),
+            app.update(Message::WindowOpened(WindowKind::Main, id)),
             [Effect::CloseWindow(id)]
         );
     }
@@ -1014,21 +1094,72 @@ mod tests {
     }
 
     #[test]
-    fn about_dialog_shows_version() {
-        let version = format!("Version {}", env!("CARGO_PKG_VERSION"));
-        let (mut app, _dir) = app();
-        let id = open(&mut app);
+    fn window_kinds_index_in_declaration_order() {
+        for (i, kind) in WindowKind::ALL.into_iter().enumerate() {
+            assert_eq!(kind as usize, i);
+        }
+    }
 
-        assert!(!finds(&app, id, &version));
-        app.update(Message::ShowAbout(true));
+    #[test]
+    fn untracked_window_is_empty() {
+        let (app, _dir) = app();
+        let id = window::Id::unique();
+        assert!(!finds(&app, id, ui::APP_NAME));
+        assert_eq!(app.title(id), ui::APP_NAME);
+    }
+
+    fn open_about(app: &mut App) -> window::Id {
+        assert_eq!(
+            app.update(Message::ShowWindow(WindowKind::About)),
+            [Effect::OpenWindow(WindowKind::About)]
+        );
+        assert_eq!(
+            app.update(Message::ShowWindow(WindowKind::About)),
+            [],
+            "already opening"
+        );
+        let id = window::Id::unique();
+        app.update(Message::WindowOpened(WindowKind::About, id));
+        id
+    }
+
+    #[test]
+    fn about_window_opens_alone_and_closes() {
+        let (mut app, _dir) = app();
+        let id = open_about(&mut app);
+        assert_eq!(
+            app.window(WindowKind::Main),
+            WindowState::Closed,
+            "main window untouched"
+        );
+        assert_eq!(app.title(id), ui::about::TITLE);
+        let version = format!("Version {}", env!("CARGO_PKG_VERSION"));
         assert!(finds(&app, id, &version), "About shows {version}");
+        assert_eq!(
+            app.update(Message::ShowWindow(WindowKind::About)),
+            [Effect::FocusWindow(id)]
+        );
 
         let mut ui = iced_test::simulator(app.view(id));
         ui.click("Close").unwrap();
         for message in ui.into_messages() {
-            app.update(message);
+            assert_eq!(app.update(message), [Effect::CloseWindow(id)]);
         }
-        assert!(!finds(&app, id, &version), "Close hides About");
+        assert_eq!(app.lifecycle, Lifecycle::Running);
+        assert_eq!(
+            app.update(Message::ShowWindow(WindowKind::About)),
+            [Effect::OpenWindow(WindowKind::About)]
+        );
+    }
+
+    #[test]
+    fn quit_closes_every_window() {
+        let (mut app, _dir) = app();
+        let main = open(&mut app);
+        let about = open_about(&mut app);
+        let effects = app.update(Message::Quit);
+        assert!(effects.contains(&Effect::CloseWindow(main)), "{effects:?}");
+        assert!(effects.contains(&Effect::CloseWindow(about)), "{effects:?}");
     }
 
     mod tray;

@@ -6,9 +6,9 @@ Lurky lives in the macOS menu bar, the Windows notification area and the Linux s
 
 | Item | Does |
 |---|---|
+| Open Lurky | Opens or focuses the main window |
 | Summary | `Ready`, or `Settings not saved` after a failed save (not clickable) |
-| Open window | Opens or focuses the main window |
-| About Lurky… | Opens the main window with the About dialog |
+| About Lurky | Opens the small About window (version and licenses); the main window stays as it is |
 | Quit | |
 
 About and Quit are only in the tray menu; without a tray icon (Linux with no tray host) they are at the bottom of the main window.
@@ -23,7 +23,7 @@ Icons are committed PNGs in `packaging/icons/tray/` (macOS: black template glyph
 
 ## macOS: Menu bar only
 
-**Menu bar only** in the main window (on by default): no Dock icon while the Lurky window is closed. While it is open, Lurky is in the Dock and the app switcher. Turned off, the Dock icon stays while Lurky runs. With the setting on, launching Lurky shows only the menu bar icon; with it off, the main window opens at launch.
+**Menu bar only** in the main window (on by default): no Dock icon while no Lurky window (main or About) is open. While one is open, Lurky is in the Dock and the app switcher. Turned off, the Dock icon stays while Lurky runs. With the setting on, launching Lurky shows only the menu bar icon; with it off, the main window opens at launch.
 
 ## Linux
 

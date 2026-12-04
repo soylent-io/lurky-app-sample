@@ -68,7 +68,7 @@ pub fn run() -> ExitCode {
             .serve(move |request| {
                 let message = match request {
                     Request::Activate => Message::Activate,
-                    Request::CloseWindow => Message::CloseMainWindow,
+                    Request::CloseWindow => Message::CloseWindow(app::WindowKind::Main),
                 };
                 let _ = tx.unbounded_send(message);
             })
@@ -107,7 +107,7 @@ pub fn run() -> ExitCode {
         |app: &mut App, message| App::perform(app.update(message)),
         App::view,
     )
-    .title(|_: &App, _| ui::APP_NAME.to_owned())
+    .title(App::title)
     .theme(|app: &App, _| app.theme())
     .subscription(App::subscription)
     .run();

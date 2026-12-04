@@ -7,7 +7,7 @@
 use std::time::{Duration, Instant};
 
 use iced::{Size, Theme};
-use lurky_app::app::{App, Deps, Message};
+use lurky_app::app::{App, Deps, Message, WindowKind};
 use lurky_core::settings::SettingsStore;
 
 #[test]
@@ -18,7 +18,7 @@ fn main_window_redraw_time() {
         dir.path().join("settings.toml"),
     )));
     let id = iced::window::Id::unique();
-    app.update(Message::WindowOpened(id));
+    app.update(Message::WindowOpened(WindowKind::Main, id));
 
     for (label, size) in [
         ("480x360 @2x", Size::new(480.0, 360.0)),

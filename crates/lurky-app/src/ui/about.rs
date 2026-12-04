@@ -1,11 +1,14 @@
-//! About dialog: version, license and third-party licenses.
+//! About window: version, license and third-party licenses.
 
-use iced::widget::{button, column, container, text};
-use iced::{Element, Length};
+use iced::Element;
+use iced::widget::{button, column, scrollable, text};
 
 use super::APP_NAME;
 use super::style::STYLE;
-use crate::app::Message;
+use crate::app::{Message, WindowKind};
+
+/// Window title.
+pub const TITLE: &str = "About Lurky";
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const VERSION_LABEL: &str = concat!("Version ", env!("CARGO_PKG_VERSION"));
@@ -24,23 +27,23 @@ const THIRD_PARTY: &[&str] = &[
     "interprocess — 0BSD OR Apache-2.0",
 ];
 
-pub fn dialog<'a>() -> Element<'a, Message> {
+pub fn view<'a>() -> Element<'a, Message> {
     let licenses = THIRD_PARTY.iter().fold(
         column![text("Third-party licenses").size(STYLE.text_size)].spacing(2),
         |col, line| col.push(text(*line).size(STYLE.small_text_size)),
     );
-    container(
+    // Scrolls rather than clipping where text is larger than expected.
+    scrollable(
         column![
             text(APP_NAME).size(STYLE.title_size),
             text(VERSION_LABEL).size(STYLE.text_size),
             text(COPYRIGHT).size(STYLE.small_text_size),
             licenses,
-            button(text("Close").size(STYLE.text_size)).on_press(Message::ShowAbout(false)),
+            button(text("Close").size(STYLE.text_size))
+                .on_press(Message::CloseWindow(WindowKind::About)),
         ]
-        .spacing(STYLE.spacing),
+        .spacing(STYLE.spacing)
+        .padding(STYLE.padding),
     )
-    .padding(STYLE.padding)
-    .width(Length::Shrink)
-    .style(container::bordered_box)
     .into()
 }

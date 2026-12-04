@@ -6,7 +6,7 @@ use lurky_platform::tray::{MenuItem, TrayMenu, Unavailable};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuAction {
     OpenWindow,
-    /// The main window with the About dialog.
+    /// The About window.
     About,
     Quit,
 }
@@ -30,19 +30,20 @@ impl MenuAction {
 pub const READY: &str = "Ready";
 pub const SAVE_FAILED: &str = "Settings not saved";
 
-/// First menu line and tooltip text: what the app is doing.
+/// Menu summary line and tooltip text: what the app is doing.
 pub fn summary(save_failed: bool) -> &'static str {
     if save_failed { SAVE_FAILED } else { READY }
 }
 
-/// The tray menu: summary, Open window, About, Quit.
+/// The tray menu: Open Lurky, summary, About Lurky, Quit.
 pub fn menu(save_failed: bool) -> TrayMenu {
     TrayMenu {
         items: vec![
+            MenuItem::action(OPEN, "Open Lurky", true),
+            MenuItem::separator(),
             MenuItem::action(SUMMARY, summary(save_failed), false),
             MenuItem::separator(),
-            MenuItem::action(OPEN, "Open window", true),
-            MenuItem::action(ABOUT, "About Lurky…", true),
+            MenuItem::action(ABOUT, crate::ui::about::TITLE, true),
             MenuItem::separator(),
             MenuItem::action(QUIT, "Quit", true),
         ],
@@ -77,6 +78,10 @@ mod tests {
 
     use super::*;
 
+    fn summary_label(menu: &TrayMenu) -> &str {
+        &menu.items.iter().find(|i| i.id == SUMMARY).unwrap().label
+    }
+
     fn labels(menu: &TrayMenu) -> Vec<(&str, bool)> {
         menu.items
             .iter()
@@ -90,13 +95,13 @@ mod tests {
         assert_eq!(
             labels(&menu(false)),
             [
+                ("Open Lurky", true),
                 ("Ready", false),
-                ("Open window", true),
-                ("About Lurky…", true),
+                ("About Lurky", true),
                 ("Quit", true),
             ]
         );
-        assert_eq!(menu(true).items[0].label, SAVE_FAILED);
+        assert_eq!(summary_label(&menu(true)), SAVE_FAILED);
     }
 
     #[test]
