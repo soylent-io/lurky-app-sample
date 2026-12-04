@@ -65,6 +65,3 @@ jobs:
           name: junit-${{ matrix.target }}
           path: target/nextest/ci/junit.xml
       - run: cargo build --release -p lurky-app --locked
-      # Warns above the binary target in footprint-targets.md; never fails.
-      - name: Size report
-        run: cargo xtask size-report "target/release/lurky${{ runner.os == 'Windows' && '.exe' || '' }}" "lurky (${{ matrix.target }})"

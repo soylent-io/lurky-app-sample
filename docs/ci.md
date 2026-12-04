@@ -7,12 +7,12 @@
 | Job | Runner | Steps |
 |---|---|---|
 | `lint` | `ubuntu-latest` | `cargo fmt --check`, clippy with `-D warnings`, `cargo deny check` |
-| `test (aarch64-apple-darwin)` | `macos-latest` | nextest, release build, size report |
+| `test (aarch64-apple-darwin)` | `macos-latest` | nextest, release build |
 | `test (x86_64-apple-darwin)` | `macos-15-intel` | same |
 | `test (x86_64-pc-windows-msvc)` | `windows-latest` | same |
 | `test (x86_64-unknown-linux-gnu)` | `ubuntu-latest` | same |
 
-The `test` jobs start after `lint` passes and don't cancel each other when one fails. Each uploads its JUnit report (`junit-<target>`) and writes the release binary size to the job summary (`cargo xtask size-report`). A binary above the target in `footprint-targets.md` adds a warning; it never fails the job.
+The `test` jobs start after `lint` passes and don't cancel each other when one fails. Each uploads its JUnit report (`junit-<target>`).
 
 `macos-15-intel` is GitHub's last Intel macOS image. When it is retired, build `x86_64-apple-darwin` on `macos-latest` with `--target` and skip its tests.
 
@@ -44,12 +44,6 @@ Clippy for another OS (check only; needs the target from the README):
 
 ```bash
 cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings
-```
-
-Size report for a local release build:
-
-```bash
-cargo build --release -p lurky-app --locked && cargo xtask size-report target/release/lurky
 ```
 
 To lint the workflows, run `actionlint` in the repository root (uses ShellCheck when installed).

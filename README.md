@@ -20,7 +20,7 @@ A minimal native menu-bar-style desktop app template in Rust and [iced](https://
 | `crates/lurky-core` | settings, directories, launch options, background worker |
 | `crates/lurky-platform` | single instance, start at login, tray icon, idle detection, macOS hooks |
 | `crates/lurky-app` | iced app, UI, tray menu and status, theme, logging; binary `lurky` |
-| `xtask` | `cargo xtask footprint`, `cargo xtask size-report` |
+| `xtask` | `cargo xtask footprint` |
 
 Planning lives in `openspec/` ([OpenSpec](https://github.com/Fission-AI/OpenSpec)): main specs in `openspec/specs/`, shared architecture in `openspec/references/architecture.md`, and the archived change that built this foundation in `openspec/changes/archive/`.
 

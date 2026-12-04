@@ -1,8 +1,6 @@
 //! Developer tasks. `cargo xtask footprint` measures the release build against
-//! the footprint targets in `footprint-targets.md`; `cargo xtask size-report`
-//! checks only a binary's size (CI).
+//! the footprint targets in `footprint-targets.md`.
 
-mod size_report;
 mod targets;
 
 use std::path::{Path, PathBuf};
@@ -18,18 +16,13 @@ use targets::{Measurements, Targets, fmt_mb};
 
 const USAGE: &str =
     "usage: cargo xtask footprint [--no-build] [--bin PATH] [--settle-secs N] [--cpu-secs N]
-       cargo xtask size-report [--installer] FILE [LABEL]
 
 Builds the release binary, launches it in the background with a throwaway
 profile, and reports against the targets in footprint-targets.md:
   binary size; RSS after the window has been open for --settle-secs (default 10);
   idle CPU over --cpu-secs (default 60) with the window open; RSS --settle-secs
   after the window was closed. Missed targets are warnings; exits 0 unless the
-  measurement itself fails.
-
-size-report writes FILE's size against the binary target (installer target with
---installer) as Markdown to $GITHUB_STEP_SUMMARY (stdout without it) and warns
-above the target.";
+  measurement itself fails.";
 
 struct Options {
     build: bool,
@@ -69,10 +62,6 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.split_first() {
         Some((task, rest)) if task == "footprint" => parse_args(rest).and_then(|o| footprint(&o)),
-        Some((task, rest)) if task == "size-report" => match size_report_args(rest) {
-            Some((kind, file, label)) => size_report::run(kind, Path::new(file), label),
-            None => return usage(),
-        },
         _ => return usage(),
     };
     match result {
@@ -87,19 +76,6 @@ fn main() -> ExitCode {
 fn usage() -> ExitCode {
     eprintln!("{USAGE}");
     ExitCode::from(2)
-}
-
-/// `[--installer] FILE [LABEL]`.
-fn size_report_args(args: &[String]) -> Option<(size_report::Kind, &str, Option<&str>)> {
-    let (kind, rest) = match args {
-        [flag, rest @ ..] if flag == "--installer" => (size_report::Kind::Installer, rest),
-        rest => (size_report::Kind::Binary, rest),
-    };
-    match rest {
-        [file] if !file.starts_with('-') => Some((kind, file, None)),
-        [file, label] if !file.starts_with('-') => Some((kind, file, Some(label))),
-        _ => None,
-    }
 }
 
 fn workspace_root() -> PathBuf {
