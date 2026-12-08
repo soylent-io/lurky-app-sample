@@ -35,7 +35,7 @@ ksni = { version = "0.3", default-features = false, features = ["async-io", "blo
 # Idle time and sleep/lock: logind, Mutter IdleMonitor, freedesktop ScreenSaver.
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 # Idle time on X11 (pure-Rust connection) and Wayland (ext-idle-notify-v1).
-x11rb = { version = "0.13", features = ["screensaver"] }
+x11rb = { version = "0.14", features = ["screensaver"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 
