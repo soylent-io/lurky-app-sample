@@ -37,6 +37,8 @@ pub enum Message {
     CloseWindow(WindowKind),
     WindowClosed(window::Id),
     WindowFocused,
+    /// Windows: the window's DPI changed.
+    WindowRescaled(window::Id),
     OsThemeDetected(Theme),
     ThemeChanged(ThemePreference),
     Quit,
@@ -57,6 +59,9 @@ pub enum Effect {
     OpenWindow(WindowKind),
     FocusWindow(window::Id),
     CloseWindow(window::Id),
+    /// Windows: give the window the exe's icon at its current DPI (once open, and
+    /// when its DPI changes).
+    SetWindowIcon(window::Id),
     DetectTheme,
     /// Background launch: give focus back to the previously active app.
     ReturnFocus,
@@ -110,6 +115,10 @@ impl WindowKind {
                 application_id: lurky_core::dirs::APP_ID.to_owned(),
                 ..Default::default()
             },
+            // Windows: the small icon from creation on; `set_window_icon` adds the big one
+            // once the window is open.
+            #[cfg(windows)]
+            icon: creation_icon(),
             ..window::Settings::default()
         }
     }
@@ -324,7 +333,8 @@ impl App {
             }
             Message::WindowOpened(kind, id) => {
                 self.windows.set(kind, WindowState::Open(id));
-                let mut effects = self.detect_theme();
+                let mut effects = vec![Effect::SetWindowIcon(id)];
+                effects.extend(self.detect_theme());
                 // macOS does not activate the app for a new window: opened from
                 // the tray it would sit behind the active app.
                 effects.push(if self.options.background {
@@ -341,6 +351,7 @@ impl App {
             },
             Message::WindowClosed(id) => self.forget_window(id, true),
             Message::WindowFocused => self.detect_theme(),
+            Message::WindowRescaled(id) => vec![Effect::SetWindowIcon(id)],
             Message::OsThemeDetected(theme) => {
                 self.os_theme = Some(theme);
                 vec![]
@@ -598,6 +609,7 @@ impl App {
                 let (_, open) = window::open(kind.settings());
                 open.map(move |id| Message::WindowOpened(kind, id))
             }
+            Effect::SetWindowIcon(id) => set_window_icon(id),
             Effect::FocusWindow(id) => window::gain_focus(id),
             Effect::CloseWindow(id) => window::close(id),
             Effect::DetectTheme => Task::perform(
@@ -645,8 +657,10 @@ impl App {
         let windows = [
             window::close_requests().map(Message::CloseRequested),
             window::close_events().map(Message::WindowClosed),
-            window::events().filter_map(|(_, event)| {
-                matches!(event, window::Event::Focused).then_some(Message::WindowFocused)
+            window::events().filter_map(|(id, event)| match event {
+                window::Event::Focused => Some(Message::WindowFocused),
+                window::Event::Rescaled(_) if cfg!(windows) => Some(Message::WindowRescaled(id)),
+                _ => None,
             }),
         ];
         // On macOS Cmd+Q belongs to the app menu and arrives as `TerminateRequested`.
@@ -687,6 +701,45 @@ impl App {
             },
         })
     }
+}
+
+/// The app icon for window creation: the window shows before
+/// [`Effect::SetWindowIcon`] runs.
+#[cfg(windows)]
+fn creation_icon() -> Option<window::Icon> {
+    let asset = lurky_platform::tray::icons::Asset {
+        png: include_bytes!("../../../packaging/icons/hicolor/32x32/apps/com.example.lurky.png"),
+        template: false,
+    };
+    asset
+        .decode()
+        .and_then(|rgba| {
+            window::icon::from_rgba(rgba.pixels, rgba.width, rgba.height).map_err(|e| e.to_string())
+        })
+        .inspect_err(|e| tracing::warn!("window icon: {e}"))
+        .ok()
+}
+
+/// Gives window `id` the exe's embedded icon on Windows (see
+/// [`lurky_platform::windows::set_window_icon`]).
+#[cfg(windows)]
+fn set_window_icon(id: window::Id) -> Task<Message> {
+    use window::raw_window_handle::RawWindowHandle;
+    window::run(id, |w| {
+        if let Ok(RawWindowHandle::Win32(h)) = w.window_handle().map(|h| h.as_raw()) {
+            if let Err(e) = lurky_platform::windows::set_window_icon(h.hwnd.get()) {
+                tracing::warn!("window icon: {e}");
+            }
+        } else {
+            tracing::warn!("window icon: no Win32 window handle");
+        }
+    })
+    .discard()
+}
+
+#[cfg(not(windows))]
+fn set_window_icon(_: window::Id) -> Task<Message> {
+    Task::none()
 }
 
 async fn apply_start_at_login(enabled: bool) -> Result<(), String> {
@@ -746,7 +799,11 @@ mod tests {
         let id = window::Id::unique();
         assert_eq!(
             app.update(Message::WindowOpened(WindowKind::Main, id)),
-            [Effect::DetectTheme, Effect::FocusWindow(id)]
+            [
+                Effect::SetWindowIcon(id),
+                Effect::DetectTheme,
+                Effect::FocusWindow(id)
+            ]
         );
         id
     }
@@ -825,12 +882,14 @@ mod tests {
             ..deps(&dir)
         });
         app.update(Message::Activate);
+        let id = window::Id::unique();
         assert_eq!(
-            app.update(Message::WindowOpened(
-                WindowKind::Main,
-                window::Id::unique()
-            )),
-            [Effect::DetectTheme, Effect::ReturnFocus]
+            app.update(Message::WindowOpened(WindowKind::Main, id)),
+            [
+                Effect::SetWindowIcon(id),
+                Effect::DetectTheme,
+                Effect::ReturnFocus
+            ]
         );
         assert_eq!(app.update(Message::Activate), []);
     }
@@ -879,6 +938,16 @@ mod tests {
     }
 
     #[test]
+    fn rescaled_window_gets_its_icon_again() {
+        let (mut app, _dir) = app();
+        let id = window::Id::unique();
+        assert_eq!(
+            app.update(Message::WindowRescaled(id)),
+            [Effect::SetWindowIcon(id)]
+        );
+    }
+
+    #[test]
     fn focus_rereads_os_theme_only_for_system_setting() {
         let (mut app, _dir) = app();
         assert_eq!(app.update(Message::WindowFocused), [Effect::DetectTheme]);
@@ -888,7 +957,7 @@ mod tests {
         let id = window::Id::unique();
         assert_eq!(
             app.update(Message::WindowOpened(WindowKind::Main, id)),
-            [Effect::FocusWindow(id)]
+            [Effect::SetWindowIcon(id), Effect::FocusWindow(id)]
         );
     }
 

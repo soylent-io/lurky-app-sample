@@ -27,6 +27,15 @@ tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true
 
+# Embeds the app icon and version info in lurky.exe (Start-menu and Explorer icons).
+# Not host-gated: scripts/dist.sh cross-builds the Windows exe on Linux (cargo xwin).
+[build-dependencies]
+winresource = "0.1"
+
+# Searches the built exe for the embedded icon (tests/packaging.rs).
+[target.'cfg(windows)'.dev-dependencies]
+memchr = "2"
+
 [dev-dependencies]
 iced_test.workspace = true
 tempfile.workspace = true
@@ -41,6 +50,13 @@ workspace = true
 id = "com.example.lurky"
 name = "Lurky - Sample App"
 short-name = "lurky"
+
+# Version info embedded in lurky.exe by build.rs; Windows shows FileDescription as the
+# app name (Task Manager, "Open with"). Checked by tests/packaging.rs.
+[package.metadata.winresource]
+ProductName = "Lurky - Sample App"
+FileDescription = "Lurky - Sample App"
+CompanyName = "Lurky contributors"
 
 [package.metadata.deb]
 name = "lurky"

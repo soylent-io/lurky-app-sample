@@ -35,12 +35,11 @@ pub fn summary(save_failed: bool) -> &'static str {
     if save_failed { SAVE_FAILED } else { READY }
 }
 
-/// The tray menu: Open Lurky, summary, About Lurky, Quit.
+/// The tray menu: Open Lurky and the summary, then About Lurky, Quit.
 pub fn menu(save_failed: bool) -> TrayMenu {
     TrayMenu {
         items: vec![
             MenuItem::action(OPEN, "Open Lurky", true),
-            MenuItem::separator(),
             MenuItem::action(SUMMARY, summary(save_failed), false),
             MenuItem::separator(),
             MenuItem::action(ABOUT, crate::ui::about::TITLE, true),
@@ -102,6 +101,8 @@ mod tests {
             ]
         );
         assert_eq!(summary_label(&menu(true)), SAVE_FAILED);
+        // Open Lurky and the summary form the first section.
+        assert_eq!(menu(false).items[2].kind, ItemKind::Separator);
     }
 
     #[test]
