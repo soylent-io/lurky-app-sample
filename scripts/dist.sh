@@ -3,7 +3,7 @@
 #
 #   scripts/dist.sh [--host HOST] [linux] [windows] [macos-arm64] [macos-x86_64]
 #
-# No platform given: all four. On the host (default builder-dev): cargo for Linux,
+# No platform given: all four. On the host (default acola-builder-linux): cargo for Linux,
 # cargo-xwin for Windows, cargo-zigbuild for macOS. .acola keeps target/ there; only
 # the binaries come back, to dist/target/<triple>/release/. Installers are made by the
 # package-*.sh scripts, e.g. on a Mac:
@@ -13,7 +13,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ACOLA="${ACOLA:-$HOME/bin/acola}"
-HOST="builder-dev"
+HOST="acola-builder-linux"
 PLATFORMS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
