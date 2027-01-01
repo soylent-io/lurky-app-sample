@@ -2228,7 +2228,7 @@ checksum = "7f66e8d5d03f609abc3a39e6f08e4164ebf1447a732906d39eb9b99b7919ef39"
 
 [[package]]
 name = "lurky-app"
-version = "0.1.0"
+version = "0.1.0-rc0"
 dependencies = [
  "dark-light",
  "futures",
@@ -2250,7 +2250,7 @@ dependencies = [
 
 [[package]]
 name = "lurky-core"
-version = "0.1.0"
+version = "0.1.0-rc0"
 dependencies = [
  "directories",
  "futures",
@@ -2269,7 +2269,7 @@ dependencies = [
 
 [[package]]
 name = "lurky-platform"
-version = "0.1.0"
+version = "0.1.0-rc0"
 dependencies = [
  "auto-launch",
  "block2 0.5.1",
@@ -5597,7 +5597,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.1.0-rc0"
 dependencies = [
  "libc",
  "lurky-core",
