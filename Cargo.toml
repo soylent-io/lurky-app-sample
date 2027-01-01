@@ -8,6 +8,8 @@ authors = ["Lurky contributors"]
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
+# Also where the app looks for updates: change it in a fork.
+repository = "https://github.com/soylent-io/lurky-app-sample"
 publish = false
 
 [workspace.dependencies]
@@ -21,7 +23,14 @@ futures = "0.3"
 iced = { version = "0.14", default-features = false, features = ["tokio", "tiny-skia", "crisp", "x11", "wayland"] }
 iced_test = "0.14"
 interprocess = "2"
+# App updates: the app only verifies; `minisign` signs (xtask and tests).
+minisign = "0.11"
+minisign-verify = "0.3.2"
+# rustls with the ring provider: no C/CMake toolchain beyond cc.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 tempfile = "3"
 tokio = { version = "1", features = ["sync", "rt", "macros", "time"] }
@@ -29,6 +38,7 @@ toml = "1"
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+wiremock = "0.6"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

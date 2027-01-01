@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "Minimal native desktop app template"
 
 [[bin]]
@@ -22,6 +23,8 @@ lurky-platform.workspace = true
 dark-light.workspace = true
 futures.workspace = true
 iced.workspace = true
+# The release page (Linux updates).
+open = "5"
 tokio.workspace = true
 tracing.workspace = true
 tracing-appender.workspace = true
@@ -30,6 +33,7 @@ tracing-subscriber.workspace = true
 # Embeds the app icon and version info in lurky.exe (Start-menu and Explorer icons).
 # Not host-gated: scripts/dist.sh cross-builds the Windows exe on Linux (cargo xwin).
 [build-dependencies]
+minisign-verify.workspace = true
 winresource = "0.1"
 
 # Searches the built exe for the embedded icon (tests/packaging.rs).
@@ -38,6 +42,7 @@ memchr = "2"
 
 [dev-dependencies]
 iced_test.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 tempfile.workspace = true
 toml.workspace = true
 
@@ -67,7 +72,7 @@ license-file = ["../../LICENSE", "0"]
 changelog = "../../target/packaging/changelog"
 extended-description = "Minimal native desktop app template with a settings window and a system tray icon."
 # `$auto` finds linked libraries; the rest are loaded by winit at runtime.
-depends = "$auto, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libxcursor1, libxrandr2, libxi6, libxcb1"
+depends = "$auto, ca-certificates, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libxcursor1, libxrandr2, libxi6, libxcb1"
 assets = [
   ["target/release/lurky", "usr/bin/", "755"],
   ["../../packaging/linux/com.example.lurky.desktop", "usr/share/applications/", "644"],
@@ -87,6 +92,7 @@ assets = [
 
 # Fedora names; libc etc. come from auto-req.
 [package.metadata.generate-rpm.requires]
+ca-certificates = "*"
 libxkbcommon = "*"
 libxkbcommon-x11 = "*"
 libwayland-client = "*"

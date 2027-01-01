@@ -6,6 +6,7 @@ pub mod status;
 pub mod theme;
 pub mod tray;
 pub mod ui;
+mod updates;
 
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
@@ -21,24 +22,12 @@ use crate::app::{App, Deps, Message, Options};
 
 pub fn run() -> ExitCode {
     let launch = LaunchOptions::from_env();
-    let (dirs, key) = if let Some(profile) = &launch.profile_dir {
-        if let Err(e) = std::fs::create_dir_all(profile) {
-            eprintln!("cannot create profile dir {}: {e}", profile.display());
+    let (dirs, key) = match locations(&launch) {
+        Ok(locations) => locations,
+        Err(e) => {
+            eprintln!("{e}");
             return ExitCode::FAILURE;
         }
-        (
-            AppDirs::in_profile(profile),
-            InstanceKey::in_profile(APP_ID, profile),
-        )
-    } else {
-        let Some(dirs) = AppDirs::system() else {
-            eprintln!("cannot determine the home directory");
-            return ExitCode::FAILURE;
-        };
-        // Socket fallback location on Linux without `XDG_RUNTIME_DIR`.
-        let _ = std::fs::create_dir_all(&dirs.data_dir);
-        let key = InstanceKey::for_app(APP_ID, &dirs.data_dir);
-        (dirs, key)
     };
 
     let (primary, instance_error) = match single_instance::acquire(&key) {
@@ -62,6 +51,7 @@ pub fn run() -> ExitCode {
 
     // OS events (second launch, tray, macOS Dock/Quit) arrive on other threads.
     let (tx, rx) = futures::channel::mpsc::unbounded();
+    let is_primary = primary.is_some();
     let instance = primary.and_then(|primary| {
         let tx = tx.clone();
         primary
@@ -79,13 +69,16 @@ pub fn run() -> ExitCode {
     if launch.background {
         lurky_platform::macos::remember_frontmost_app();
     }
+    // Another instance, or the one of another profile, may be installing an update.
+    let clean = is_primary && launch.profile_dir.is_none();
+    let updates = updater(&dirs, launch.update_url.clone(), clean);
     let os_events = Arc::new(Mutex::new(Some(rx)));
 
     let result = iced::daemon(
         move || {
             #[cfg(target_os = "macos")]
             install_macos_hooks(tx.clone());
-            let (app, effects) = App::boot(Deps {
+            let (mut app, effects) = App::boot(Deps {
                 store: store.clone(),
                 settings: settings.clone(),
                 options: Options {
@@ -95,16 +88,20 @@ pub fn run() -> ExitCode {
                 instance: instance.clone(),
                 tray: tray_factory(tx.clone()),
                 os: lurky_core::os::Os::current(),
+                updates: Some(updates.clone()),
             });
             let events = os_events.lock().ok().and_then(|mut rx| rx.take());
             let task = Task::batch(
-                [App::perform(effects)]
+                [app.perform(effects)]
                     .into_iter()
                     .chain(events.map(Task::stream)),
             );
             (app, task)
         },
-        |app: &mut App, message| App::perform(app.update(message)),
+        |app: &mut App, message| {
+            let effects = app.update(message);
+            app.perform(effects)
+        },
         App::view,
     )
     .title(App::title)
@@ -127,6 +124,32 @@ pub fn run() -> ExitCode {
     code
 }
 
+fn locations(launch: &LaunchOptions) -> Result<(AppDirs, InstanceKey), String> {
+    if let Some(profile) = &launch.profile_dir {
+        std::fs::create_dir_all(profile)
+            .map_err(|e| format!("cannot create profile dir {}: {e}", profile.display()))?;
+        return Ok((
+            AppDirs::in_profile(profile),
+            InstanceKey::in_profile(APP_ID, profile),
+        ));
+    }
+    let dirs = AppDirs::system().ok_or("cannot determine the home directory")?;
+    // Socket fallback location on Linux without `XDG_RUNTIME_DIR`.
+    let _ = std::fs::create_dir_all(&dirs.data_dir);
+    let key = InstanceKey::for_app(APP_ID, &dirs.data_dir);
+    Ok((dirs, key))
+}
+
+/// `clean`: also remove what an earlier update left.
+fn updater(dirs: &AppDirs, url: Option<String>, clean: bool) -> Arc<updates::Releases> {
+    let updates = Arc::new(updates::Releases::new(dirs, url));
+    if clean {
+        let cleaner = updates.clone();
+        std::thread::spawn(move || cleaner.clean());
+    }
+    updates
+}
+
 /// Makes the OS login item (named by the app id) match the setting. Blocking.
 pub(crate) fn reconcile_start_at_login(enabled: bool) -> std::io::Result<autostart::Reconciled> {
     let items = AutoLaunchItems::for_current_exe(APP_ID)?;
@@ -137,9 +160,12 @@ pub(crate) fn reconcile_start_at_login(enabled: bool) -> std::io::Result<autosta
     Ok(change)
 }
 
-/// The platform tray, with its events sent into the OS event channel.
+/// The platform tray, with its events sent into the OS event channel. Runs
+/// once the event loop does, so it also completes the macOS app menu.
 fn tray_factory(tx: futures::channel::mpsc::UnboundedSender<Message>) -> app::TrayFactory {
     Box::new(move || {
+        #[cfg(target_os = "macos")]
+        lurky_platform::macos::extend_app_menu(ui::update::CHECK);
         let config = lurky_platform::tray::Config {
             id: ui::SHORT_NAME.to_owned(),
             tooltip: ui::APP_NAME.to_owned(),
@@ -158,6 +184,7 @@ fn install_macos_hooks(tx: futures::channel::mpsc::UnboundedSender<Message>) {
         let message = match event {
             AppEvent::Reopen => Message::Reopen,
             AppEvent::TerminateRequested => Message::TerminateRequested,
+            AppEvent::CheckForUpdates => Message::CheckForUpdates,
         };
         let _ = tx.unbounded_send(message);
     });

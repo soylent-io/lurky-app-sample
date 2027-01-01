@@ -57,17 +57,6 @@ fn summary_line(s: &Setup) -> String {
     item.expect("a summary line").label.clone()
 }
 
-fn pick(app: &mut App, id: &str) -> Vec<Effect> {
-    app.update(Message::Tray(TrayEvent::Menu(id.into())))
-}
-
-/// The `kind` window requested earlier finished opening.
-fn opened(app: &mut App, kind: WindowKind) -> window::Id {
-    let id = window::Id::unique();
-    app.update(Message::WindowOpened(kind, id));
-    id
-}
-
 fn hidden_dock() -> Effect {
     Effect::SetDockIcon {
         visible: false,

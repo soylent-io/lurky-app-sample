@@ -3,7 +3,7 @@
 A minimal native menu-bar-style desktop app template in Rust and [iced](https://iced.rs) 0.14 (tiny-skia renderer). Start from it when you need a small, always-running desktop app.
 
 - `iced::daemon`: closing the window destroys it, the process keeps running in the tray (without a tray, closing quits); Quit via the tray menu (a button without a tray), Cmd+Q / Ctrl+Q; macOS Dock click reopens the window.
-- Tray / menu bar icon with a status icon and menu (Open Lurky, About Lurky, Quit); macOS "Menu bar only" mode without a Dock icon. See [docs/menu-bar.md](docs/menu-bar.md).
+- Tray / menu bar icon with a status icon and menu (Open Lurky, About Lurky, Check for Updates…, Quit); macOS "Menu bar only" mode without a Dock icon. See [docs/menu-bar.md](docs/menu-bar.md).
 - Settings in TOML, written atomically; a corrupt file is moved aside and defaults are used.
 - Single instance over a local socket: a second launch shows the running instance's window.
 - Idle time and sleep / wake / screen lock events (platform layer, not used by the app yet). See [docs/idle-detection.md](docs/idle-detection.md).
@@ -11,16 +11,17 @@ A minimal native menu-bar-style desktop app template in Rust and [iced](https://
 - System / Light / Dark theme.
 - Daily rolling log files, 7 kept.
 - `cargo xtask footprint`: binary size, RSS and idle CPU against [footprint targets](footprint-targets.md).
+- Updates: a daily check of a signed manifest on GitHub Releases; installs itself on macOS and Windows after a click. See [docs/updates.md](docs/updates.md).
 - Installers: `.dmg`, per-user `.msi`, `.deb` and `.rpm`, optionally signed, built by a tag-driven release workflow. See [docs/install.md](docs/install.md) and [docs/release.md](docs/release.md).
 
 ## Layout
 
 | Crate | Contents |
 |---|---|
-| `crates/lurky-core` | settings, directories, launch options, background worker |
-| `crates/lurky-platform` | single instance, start at login, tray icon, idle detection, macOS hooks |
+| `crates/lurky-core` | settings, directories, launch options, background worker, update manifest and download |
+| `crates/lurky-platform` | single instance, start at login, tray icon, idle detection, notifications, installing updates, macOS hooks |
 | `crates/lurky-app` | iced app, UI, tray menu and status, theme, logging; binary `lurky` |
-| `xtask` | `cargo xtask footprint` |
+| `xtask` | `cargo xtask footprint`, `cargo xtask update-manifest` |
 
 Planning lives in `openspec/` ([OpenSpec](https://github.com/Fission-AI/OpenSpec)): main specs in `openspec/specs/`, shared architecture in `openspec/references/architecture.md`, and the archived change that built this foundation in `openspec/changes/archive/`.
 

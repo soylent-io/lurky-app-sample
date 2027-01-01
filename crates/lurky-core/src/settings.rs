@@ -6,16 +6,24 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::update::Version;
+
 /// Non-secret user settings. Missing keys take their default; unknown keys are ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Register the app with the OS login items.
     pub start_at_login: bool,
-    #[serde(deserialize_with = "lenient_theme")]
+    #[serde(deserialize_with = "lenient")]
     pub theme: ThemePreference,
     /// macOS: no Dock icon while no window is open.
     pub menu_bar_only: bool,
+    /// Look for a new version once a day.
+    pub auto_update_check: bool,
+    /// Not offered by automatic checks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "lenient")]
+    pub skipped_version: Option<Version>,
 }
 
 impl Default for Settings {
@@ -24,6 +32,8 @@ impl Default for Settings {
             start_at_login: false,
             theme: ThemePreference::default(),
             menu_bar_only: true,
+            auto_update_check: true,
+            skipped_version: None,
         }
     }
 }
@@ -43,13 +53,14 @@ impl ThemePreference {
     pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
 }
 
-/// Any value other than `"light"` or `"dark"` (including non-strings) is `System`.
-fn lenient_theme<'de, D: serde::Deserializer<'de>>(d: D) -> Result<ThemePreference, D::Error> {
-    Ok(match toml::Value::deserialize(d)? {
-        toml::Value::String(s) if s == "light" => ThemePreference::Light,
-        toml::Value::String(s) if s == "dark" => ThemePreference::Dark,
-        _ => ThemePreference::System,
-    })
+/// A value this build cannot read (unknown name, wrong type) takes its
+/// default instead of making the whole file corrupt.
+fn lenient<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
+{
+    Ok(toml::Value::deserialize(d)?.try_into().unwrap_or_default())
 }
 
 impl std::fmt::Display for ThemePreference {
@@ -172,6 +183,7 @@ mod tests {
         assert_eq!(store.load(), Settings::default());
         write_raw(&store, "start_at_login = true\n");
         assert!(store.load().menu_bar_only, "menu bar only is on by default");
+        assert!(store.load().auto_update_check, "on by default");
     }
 
     #[test]
@@ -188,6 +200,8 @@ mod tests {
             start_at_login: true,
             theme: ThemePreference::Dark,
             menu_bar_only: false,
+            auto_update_check: false,
+            skipped_version: Some("0.2.0-rc2".parse().unwrap()),
         };
         store.save(&settings).unwrap();
         assert_eq!(store.load(), settings);
@@ -208,7 +222,7 @@ mod tests {
         let text = std::fs::read_to_string(store.path()).unwrap();
         assert_eq!(
             text,
-            "start_at_login = true\ntheme = \"system\"\nmenu_bar_only = true\n"
+            "start_at_login = true\ntheme = \"system\"\nmenu_bar_only = true\nauto_update_check = true\n"
         );
     }
 
@@ -252,6 +266,15 @@ mod tests {
             write_raw(&store, &format!("theme = \"{raw}\""));
             assert_eq!(store.load().theme, expected, "{raw}");
         }
+    }
+
+    #[test]
+    fn unreadable_skipped_version_keeps_other_settings() {
+        let (_dir, store) = store();
+        write_raw(&store, "start_at_login = true\nskipped_version = \"two\"\n");
+        let settings = store.load();
+        assert!(settings.start_at_login);
+        assert_eq!(settings.skipped_version, None);
     }
 
     #[test]

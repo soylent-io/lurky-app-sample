@@ -10,11 +10,11 @@
    git tag v<version> && git push origin v<version>
    ```
 3. The workflow runs:
-   - `verify-version`: the tag must equal `v` + the app version (`scripts/check-version-tag.sh`), otherwise nothing is built.
+   - `verify-version`: the tag must equal `v` + the app version (`scripts/check-version-tag.sh`), and the [update key](#update-signing) must have its secret, otherwise nothing is built.
    - `build`: GitHub-hosted runners build `lurky_<version>_macos_arm64.dmg`, `…_macos_x86_64.dmg`, `…_windows_x86_64.msi`, `…_linux_x86_64.deb` and `…_linux_x86_64.rpm` (`-unsigned` added where signing credentials are missing; see [Signing settings](#signing-settings)). Both `.dmg` files are built on Apple Silicon (`macos-latest`), x86_64 cross-compiled; `package-macos.sh` checks the binary's architecture, and `scripts/verify-macos.sh` checks the signatures, notarization and stapled tickets and writes them to the job summary.
-   - `publish`: writes `SHA256SUMS`, checks it, and creates the draft release with generated notes. It runs only when every build succeeded.
+   - `publish`: signs the installers for the app's updater (`latest.json` and `latest.json.minisig`), writes `SHA256SUMS`, checks it, and creates the draft release with generated notes. It runs only when every build succeeded.
    - Release candidates: the draft is marked **pre-release**. The macOS bundle and the MSI carry `X.Y.Z` (they accept only numbers), so the final `X.Y.Z` MSI installs over the candidate (and, the other way round, a candidate MSI also installs over the final without a downgrade warning); `.deb` and `.rpm` use `X.Y.Z~rcN`, which sorts before `X.Y.Z`. File names keep `X.Y.Z-rcN`.
-4. Open the draft under Releases, check the assets and notes, and click **Publish**.
+4. Open the draft under Releases, check the assets and notes, and click **Publish**. Installed apps find a final release from then on; they ignore pre-releases.
 
 A failed run leaves no release. Fix the cause, delete the tag (`git push --delete origin v<version>`, `git tag -d v<version>`) and tag again.
 
@@ -59,6 +59,32 @@ If the membership lapses, released apps keep working, but nothing new can be sig
 **Replacing the certificate.** Signing warns from 60 days before it expires and fails afterwards. Released apps stay valid, since their signatures have a timestamp. Repeat steps 3, 4 and 6, run `scripts/push-ci-settings.sh` and tag a release candidate. Don't revoke the old certificate unless its private key was stolen: macOS may then refuse the apps already released with it. If the API key leaks, revoke it in App Store Connect and create a new one.
 
 To check a downloaded image (on a Mac): `APPLE_TEAM_ID=<Team ID> scripts/verify-macos.sh <file>.dmg`.
+
+## Update signing
+
+Installed apps take an update only if it is signed with the key whose public half, `packaging/update-signing.pub`, was built into them ([Updates](updates.md)). This is separate from the signatures above. Without that file, builds offer no updates and releases get no `latest.json`.
+
+Make the key once, with minisign 2:
+
+```bash
+scripts/gen-update-key.sh
+```
+
+It asks for a password, keeps the secret key in `~/.config/lurky-dev/update-key`, writes `packaging/update-signing.pub` (commit it) and uploads the secrets `UPDATE_SIGNING_KEY` and `UPDATE_SIGNING_KEY_PASSWORD`. Keep the secret key file and its password in two safe places outside this repository (a password manager, an offline copy): when the key is lost, every user has to install the next version by hand.
+
+To check a release by hand: `minisign -V -p packaging/update-signing.pub -m latest.json -x latest.json.minisig` (minisign 2; during a [key change](#update-signing) with `update-signing-old.pub`).
+
+**Changing the key**, while you still have the old one:
+
+1. Move the old key folder away and keep the old public key next to the new one: `git mv packaging/update-signing.pub packaging/update-signing-old.pub`. Run `scripts/gen-update-key.sh --no-upload` and commit both files.
+2. Make a final release. Its apps accept both keys, but it is still signed with the old one, the only one installed apps know; the workflow sees this from `update-signing-old.pub`.
+3. Delete `update-signing-old.pub` and upload the new key and its password as the secrets (`gh secret set UPDATE_SIGNING_KEY < <key file>`, `gh secret set UPDATE_SIGNING_KEY_PASSWORD`). Later releases are signed with the new key and accept only that one. An app that skipped the release of step 2 has to be updated by hand.
+
+If the key is stolen, whoever has it can sign an update that installed apps accept. Make a new key at once, without step 2, and tell users to install the new version by hand.
+
+### Testing an update between release candidates
+
+Start the older candidate with `LURKY_UPDATE_URL` set to the newer one's `latest.json`. It has to be reachable without signing in, so publish the pre-release, or serve its files yourself. On Windows the installer starts the new version, which may then run without `LURKY_UPDATE_URL` and a `LURKY_PROFILE_DIR` you set.
 
 ## Building installers locally
 

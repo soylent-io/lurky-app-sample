@@ -1,6 +1,9 @@
 //! Tray / menu bar menu: built from app state, actions parsed back from item ids.
 
+use lurky_core::update::Version;
 use lurky_platform::tray::{MenuItem, TrayMenu, Unavailable};
+
+use crate::ui;
 
 /// What a tray menu item does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,12 +11,25 @@ pub enum MenuAction {
     OpenWindow,
     /// The About window.
     About,
+    /// Check for updates, or show the one that was found.
+    Update,
     Quit,
+}
+
+/// The menu item for updates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateItem {
+    /// This app does not update itself.
+    Hidden,
+    Check,
+    /// This version was found.
+    Install(Version),
 }
 
 const SUMMARY: &str = "summary";
 const OPEN: &str = "open";
 const ABOUT: &str = "about";
+const UPDATE: &str = "update";
 const QUIT: &str = "quit";
 
 impl MenuAction {
@@ -21,6 +37,7 @@ impl MenuAction {
         Some(match id {
             OPEN => Self::OpenWindow,
             ABOUT => Self::About,
+            UPDATE => Self::Update,
             QUIT => Self::Quit,
             _ => return None,
         })
@@ -35,14 +52,24 @@ pub fn summary(save_failed: bool) -> &'static str {
     if save_failed { SAVE_FAILED } else { READY }
 }
 
-/// The tray menu: Open Lurky and the summary, then About Lurky, Quit.
-pub fn menu(save_failed: bool) -> TrayMenu {
+fn update_item(update: UpdateItem) -> MenuItem {
+    match update {
+        UpdateItem::Hidden => MenuItem::action(UPDATE, ui::update::CHECK, false).hidden(),
+        UpdateItem::Check => MenuItem::action(UPDATE, ui::update::CHECK, true),
+        UpdateItem::Install(v) => MenuItem::action(UPDATE, format!("Update to {v}…"), true),
+    }
+}
+
+/// The tray menu: Open Lurky and the summary, then About Lurky, the update
+/// item, Quit.
+pub fn menu(save_failed: bool, update: UpdateItem) -> TrayMenu {
     TrayMenu {
         items: vec![
             MenuItem::action(OPEN, "Open Lurky", true),
             MenuItem::action(SUMMARY, summary(save_failed), false),
             MenuItem::separator(),
-            MenuItem::action(ABOUT, crate::ui::about::TITLE, true),
+            MenuItem::action(ABOUT, ui::about::TITLE, true),
+            update_item(update),
             MenuItem::separator(),
             MenuItem::action(QUIT, "Quit", true),
         ],
@@ -77,6 +104,11 @@ mod tests {
 
     use super::*;
 
+    /// Without an update item.
+    fn menu(save_failed: bool) -> TrayMenu {
+        super::menu(save_failed, UpdateItem::Hidden)
+    }
+
     fn summary_label(menu: &TrayMenu) -> &str {
         &menu.items.iter().find(|i| i.id == SUMMARY).unwrap().label
     }
@@ -84,7 +116,7 @@ mod tests {
     fn labels(menu: &TrayMenu) -> Vec<(&str, bool)> {
         menu.items
             .iter()
-            .filter(|i| i.kind != ItemKind::Separator)
+            .filter(|i| i.kind != ItemKind::Separator && i.visible)
             .map(|i| (i.label.as_str(), i.enabled))
             .collect()
     }
@@ -123,6 +155,25 @@ mod tests {
         );
         assert_eq!(MenuAction::parse(SUMMARY), None);
         assert_eq!(MenuAction::parse(""), None);
+    }
+
+    #[test]
+    fn update_item_after_about() {
+        for (update, label) in [
+            (UpdateItem::Check, "Check for Updates…"),
+            (
+                UpdateItem::Install("0.3.1".parse().unwrap()),
+                "Update to 0.3.1…",
+            ),
+        ] {
+            let menu = super::menu(false, update);
+            assert_eq!(
+                labels(&menu)[2..],
+                [("About Lurky", true), (label, true), ("Quit", true)]
+            );
+            let item = menu.items.iter().find(|i| i.label == label).unwrap();
+            assert_eq!(MenuAction::parse(&item.id), Some(MenuAction::Update));
+        }
     }
 
     #[test]

@@ -7,8 +7,11 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="$(var.Name)" Manufacturer="Lurky contributors" Version="$(var.Version)"
            UpgradeCode="{CA256FF7-E9EC-43AF-8AB2-D9970D3A38FC}" Scope="perUser" Language="1033">
+    <!-- Set by the app's updater: start the new version when done. -->
+    <Property Id="RELAUNCH" Secure="yes" />
     <!-- Same-version upgrades: X.Y.Z-rcN and X.Y.Z share the MSI version X.Y.Z. -->
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <!-- Scheduled inside the transaction: a failed upgrade brings the old version back. -->
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <Icon Id="lurky.ico" SourceFile="$(var.Icon)" />
@@ -22,6 +25,8 @@
           <Component Id="App" Guid="{B8CBDFF0-6242-41FB-8450-6851B6216825}">
             <File Id="AppExe" Source="$(var.Binary)" Name="$(var.ShortName).exe" />
             <RegistryValue Root="HKCU" Key="Software\Lurky" Name="App" Type="integer" Value="1" KeyPath="yes" />
+            <!-- The app updates itself only from this folder. -->
+            <RegistryValue Root="HKCU" Key="Software\Lurky" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
             <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
             <RemoveFolder Id="RemoveUserProgramsFolder" Directory="UserProgramsFolder" On="uninstall" />
           </Component>
@@ -36,6 +41,11 @@
         <RegistryValue Root="HKCU" Key="Software\Lurky" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </StandardDirectory>
+
+    <CustomAction Id="Relaunch" FileRef="AppExe" ExeCommand="" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="Relaunch" After="InstallFinalize" Condition="RELAUNCH AND NOT REMOVE" />
+    </InstallExecuteSequence>
 
     <Feature Id="Main">
       <ComponentRef Id="App" />

@@ -25,6 +25,10 @@ const THIRD_PARTY: &[&str] = &[
     "dark-light — MIT OR Apache-2.0",
     "auto-launch — MIT",
     "interprocess — 0BSD OR Apache-2.0",
+    "reqwest — MIT OR Apache-2.0",
+    "rustls — Apache-2.0 OR ISC OR MIT",
+    "minisign-verify — MIT",
+    "notify-rust — MIT OR Apache-2.0",
 ];
 
 pub fn view<'a>() -> Element<'a, Message> {

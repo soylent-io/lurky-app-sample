@@ -12,6 +12,8 @@ Shared decisions every change builds on. Changes reference this file instead of 
 | Config | TOML in the platform config dir (`directories` crate) | Human-readable, non-secret settings |
 | Logging | `tracing` + rolling file appender in the platform data dir | Diagnostics without a console |
 | Single instance | `interprocess` local socket (Unix domain socket / Windows named pipe) | Forwards activation from a second launch to the running instance |
+| HTTP | `reqwest` with rustls and ring (update check and download) | No OpenSSL, no C/CMake toolchain beyond `cc` |
+| Updates | Signed manifest on GitHub Releases, `minisign-verify`, own install steps | Trust is a public key in the app; no helper program |
 | Start at login | `auto-launch` (LaunchAgent, `HKCU\...\Run`, XDG autostart) | One crate for all three OSes |
 
 Rejected: Tauri/Electron (webview memory), Slint (GPL or attribution-bound royalty-free license), egui (non-native look, per-frame redraw). Accepted iced trade-off: pre-1.0 API churn, handled by pinning versions and upgrading in dedicated changes.
@@ -22,10 +24,10 @@ Rejected: Tauri/Electron (webview memory), Slint (GPL or attribution-bound royal
 lurky-app-sample/
 ├── Cargo.toml                 # workspace
 ├── crates/
-│   ├── lurky-core/            # settings, directories, launch options, background worker
-│   ├── lurky-platform/        # single instance, start at login, tray icon, idle detection, macOS hooks
+│   ├── lurky-core/            # settings, directories, launch options, background worker, updates
+│   ├── lurky-platform/        # single instance, start at login, tray icon, idle detection, notifications, update install, macOS hooks
 │   └── lurky-app/             # binary `lurky`: iced UI (src/ui/*.rs), theme, logging, app lifecycle
-├── xtask/                     # `cargo xtask footprint`
+├── xtask/                     # `cargo xtask footprint`, `update-manifest`
 └── docs/                      # troubleshooting, footprint
 ```
 

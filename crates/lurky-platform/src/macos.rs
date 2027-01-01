@@ -1,5 +1,5 @@
-//! macOS application hooks: Dock reopen, app-menu Quit, focus hand-back and
-//! the Dock icon (activation policy).
+//! macOS application hooks: Dock reopen, app menu (Quit, updates), focus
+//! hand-back and the Dock icon (activation policy).
 //!
 //! winit owns the `NSApplicationDelegate` and does not expose the reopen and
 //! terminate callbacks, so the methods are added to its delegate class at runtime.
@@ -9,16 +9,16 @@ use std::ffi::CString;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use objc2::encode::Encode;
+use objc2::encode::{Encode, Encoding};
 use objc2::ffi;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
 use objc2::sel;
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy,
+    NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSMenuItem,
     NSRunningApplication, NSWorkspace,
 };
-use objc2_foundation::MainThreadMarker;
+use objc2_foundation::{MainThreadMarker, NSString, ns_string};
 
 /// Events forwarded from the application delegate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +28,8 @@ pub enum AppEvent {
     /// Quit was requested by the app menu, Dock or logout (`applicationShouldTerminate:`).
     /// Answer with [`reply_to_terminate`] once shutdown work is done.
     TerminateRequested,
+    /// "Check for Updates…" in the app menu.
+    CheckForUpdates,
 }
 
 /// `NSTerminateLater`
@@ -51,6 +53,10 @@ extern "C" fn should_handle_reopen(_: &AnyObject, _: Sel, _: &AnyObject, _: Bool
 extern "C" fn should_terminate(_: &AnyObject, _: Sel, _: &AnyObject) -> usize {
     emit(AppEvent::TerminateRequested);
     TERMINATE_LATER
+}
+
+extern "C" fn check_for_updates(_: &AnyObject, _: Sel, _: &AnyObject) {
+    emit(AppEvent::CheckForUpdates);
 }
 
 /// Adds `imp` for `sel` to `class`. `types` is the Objective-C type encoding.
@@ -114,6 +120,41 @@ pub fn install_app_hooks(handler: impl Fn(AppEvent) + Send + Sync + 'static) {
             >(should_terminate)),
             &format!("{usize_}{obj}{sel_}{obj}"),
         );
+        add_method(
+            class,
+            sel!(lurkyCheckForUpdates:),
+            Some(std::mem::transmute::<
+                extern "C" fn(&AnyObject, Sel, &AnyObject),
+                unsafe extern "C" fn(),
+            >(check_for_updates)),
+            &format!("{}{obj}{sel_}{obj}", Encoding::Void),
+        );
+    }
+}
+
+/// Adds the item `check_for_updates` to winit's app menu, after "About". Call once the
+/// event loop runs, after [`install_app_hooks`].
+pub fn extend_app_menu(check_for_updates: &str) {
+    let added = MainThreadMarker::new().and_then(|mtm| {
+        // SAFETY: documented AppKit methods on the main thread. Without a
+        // target the action reaches the application delegate, which has the
+        // selector, with the sender as argument.
+        unsafe {
+            let bar = NSApplication::sharedApplication(mtm).mainMenu()?;
+            let menu = bar.itemAtIndex(0)?.submenu()?;
+            let action = Some(sel!(lurkyCheckForUpdates:));
+            let item = NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc(),
+                &NSString::from_str(check_for_updates),
+                action,
+                ns_string!(""),
+            );
+            menu.insertItem_atIndex(&item, 1);
+        }
+        Some(())
+    });
+    if added.is_none() {
+        tracing::warn!("app menu not found; it cannot check for updates");
     }
 }
 

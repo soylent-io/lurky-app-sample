@@ -16,7 +16,7 @@ Settings and logs live in your user data folders and are kept on uninstall (see 
 
 1. Download `lurky_<version>_macos_arm64.dmg` (Apple silicon) or `…_macos_x86_64.dmg` (Intel).
 2. Open the `.dmg` and drag **Lurky - Sample App** onto **Applications**.
-3. Start it from Applications or Launchpad.
+3. Start it from Applications or Launchpad. From then on it [updates itself](updates.md).
 
 **Unsigned build (`-unsigned.dmg`, only for release candidates):** macOS blocks the first launch ("cannot be opened because Apple cannot check it for malicious software"). In Finder, right-click (or Control-click) the app in Applications, choose **Open**, then **Open** again. On macOS 15 and later, if there is no Open button: try to open the app once, then go to **System Settings → Privacy & Security**, click **Open Anyway** next to the message about Lurky, and confirm. This is needed only once.
 
@@ -42,7 +42,7 @@ It shows the same Team ID as `TeamIdentifier`; an unsigned build has `Signature=
 2. Run it. It installs for your user only, to `%LOCALAPPDATA%\Programs\Lurky`, and needs no administrator rights.
 3. Start **Lurky - Sample App** from the Start menu.
 
-A newer `.msi` replaces the installed version; Installed apps keeps one entry.
+Lurky [updates itself](updates.md). A newer `.msi` also replaces the installed version; Installed apps keeps one entry.
 
 **Unsigned build (`-unsigned.msi`):** Microsoft Defender SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**.
 
@@ -65,5 +65,7 @@ sudo dnf install ./lurky_<version>_linux_x86_64.rpm
 The package installs `/usr/bin/lurky`, the desktop entry (**Lurky - Sample App** in the application launcher), icons and AppStream metadata, and pulls in the runtime libraries.
 
 Remove it with `sudo apt remove lurky` or `sudo dnf remove lurky`. Turn off **Start at login** in the app's settings first, or the login item stays behind (see [troubleshooting](troubleshooting.md#start-at-login)).
+
+Lurky tells you about [new versions](updates.md); install them the same way.
 
 Packages are not signed yet; they will be once there is a package repository.

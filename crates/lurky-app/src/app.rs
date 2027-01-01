@@ -3,20 +3,29 @@
 //! `update` returns [`Effect`]s instead of iced tasks so lifecycle decisions are
 //! unit-testable; [`App::perform`] turns them into tasks.
 
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use iced::{Element, Size, Subscription, Task, Theme, window};
+use lurky_core::dirs::APP_ID;
 use lurky_core::os::Os;
 use lurky_core::settings::{Settings, SettingsStore, ThemePreference};
 use lurky_core::worker::{self, AppState, Command};
+use lurky_platform::notify::{self, Notice};
 use lurky_platform::single_instance::InstanceHandle;
 use lurky_platform::tray::{
     Recorder, Status, StatusChange, Tray, TrayEvent, TrayMenu, Unavailable,
 };
+use lurky_platform::update::{AfterQuit, InstallKind, Installed};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::tray::MenuAction;
 use crate::{status, theme, tray, ui};
+
+mod update;
+
+pub use update::{Checked, Update, Updates};
 
 /// How long Quit waits for the core worker before exiting anyway.
 pub const QUIT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -48,6 +57,18 @@ pub enum Message {
     StartAtLoginToggled(bool),
     StartAtLoginApplied(Result<(), String>),
     MenuBarOnlyToggled(bool),
+    /// "Check for Updates…" in the macOS app menu and the main window.
+    CheckForUpdates,
+    /// An automatic check may be due.
+    UpdateTick,
+    UpdateChecked(Box<Result<Checked, String>>),
+    /// A button of the update window.
+    Update(ui::update::Msg),
+    /// Percent of the download.
+    UpdateProgress(u8),
+    UpdateDownloaded(Result<PathBuf, String>),
+    UpdateInstalled(Result<Installed, String>),
+    AutoUpdateCheckToggled(bool),
     /// Create the tray icon; sent once, right after boot (the event loop runs).
     CreateTray,
     Tray(TrayEvent),
@@ -71,6 +92,14 @@ pub enum Effect {
     /// macOS: allow the pending `applicationShouldTerminate:`.
     ReplyTerminate,
     ApplyStartAtLogin(bool),
+    Notify(Notice),
+    OpenUrl(String),
+    CheckForUpdates,
+    DownloadUpdate(Update),
+    /// Install the downloaded file.
+    InstallUpdate(InstallKind, PathBuf),
+    /// Start the installer or the new version; the process ends next.
+    StartAfterQuit(AfterQuit),
     /// Deliver [`Message::CreateTray`] once the event loop runs.
     CreateTray,
     /// macOS: show or hide the Dock icon; `activate` brings the app to front.
@@ -85,16 +114,19 @@ pub enum Effect {
 pub enum WindowKind {
     Main,
     About,
+    /// App updates.
+    Update,
 }
 
 impl WindowKind {
     /// Every kind, in declaration order (`kind as usize` indexes [`Windows`]).
-    const ALL: [Self; 2] = [Self::Main, Self::About];
+    const ALL: [Self; 3] = [Self::Main, Self::About, Self::Update];
 
     fn title(self) -> &'static str {
         match self {
             Self::Main => ui::APP_NAME,
             Self::About => ui::about::TITLE,
+            Self::Update => ui::update::TITLE,
         }
     }
 
@@ -102,6 +134,7 @@ impl WindowKind {
         let (size, min_size, resizable) = match self {
             Self::Main => (Size::new(480.0, 360.0), Some(Size::new(360.0, 280.0)), true),
             Self::About => (Size::new(360.0, 440.0), None, false),
+            Self::Update => (ui::update::SIZE, None, false),
         };
         window::Settings {
             size,
@@ -194,6 +227,8 @@ pub struct Deps {
     pub tray: TrayFactory,
     /// Whose platform rules to follow (tests pick one).
     pub os: Os,
+    /// `None`: this app does not update itself.
+    pub updates: Option<Arc<dyn Updates>>,
 }
 
 impl Deps {
@@ -206,6 +241,7 @@ impl Deps {
             instance: None,
             tray: Box::new(|| Ok(Box::new(Recorder::default()))),
             os: Os::current(),
+            updates: None,
         }
     }
 }
@@ -234,6 +270,7 @@ pub struct App {
     /// macOS: Dock icon state last applied; `None` before the first change.
     dock_icon: Option<bool>,
     os: Os,
+    update: update::State,
 }
 
 impl App {
@@ -257,6 +294,7 @@ impl App {
             tray_status: None,
             dock_icon: None,
             os: deps.os,
+            update: update::State::new(deps.updates),
         }
     }
 
@@ -325,7 +363,7 @@ impl App {
                 if self.lifecycle == Lifecycle::Done {
                     vec![Effect::ReplyTerminate]
                 } else {
-                    self.quit()
+                    self.quit_by_user()
                 }
             }
             Message::WindowOpened(_, id) if self.lifecycle != Lifecycle::Running => {
@@ -345,10 +383,7 @@ impl App {
                 effects
             }
             Message::CloseRequested(id) => self.close_window(id),
-            Message::CloseWindow(kind) => match self.windows.get(kind) {
-                WindowState::Open(id) => self.close(id, false),
-                _ => vec![],
-            },
+            Message::CloseWindow(kind) => self.close_kind(kind),
             Message::WindowClosed(id) => self.forget_window(id, true),
             Message::WindowFocused => self.detect_theme(),
             Message::WindowRescaled(id) => vec![Effect::SetWindowIcon(id)],
@@ -361,7 +396,7 @@ impl App {
                 self.save_settings();
                 self.detect_theme()
             }
-            Message::Quit => self.quit(),
+            Message::Quit => self.quit_by_user(),
             Message::QuitTimedOut => {
                 if self.lifecycle == Lifecycle::Quitting {
                     tracing::warn!("core worker did not stop in time; exiting anyway");
@@ -388,6 +423,21 @@ impl App {
             }
             Message::MenuBarOnlyToggled(on) => {
                 self.settings.menu_bar_only = on;
+                self.save_settings();
+                vec![]
+            }
+            Message::CheckForUpdates => self.check_for_updates(),
+            Message::UpdateTick => self.on_update_tick(),
+            Message::UpdateChecked(checked) => self.on_update_checked(*checked),
+            Message::Update(msg) => self.on_update(msg),
+            Message::UpdateProgress(percent) => {
+                self.on_update_progress(percent);
+                vec![]
+            }
+            Message::UpdateDownloaded(file) => self.on_update_downloaded(file),
+            Message::UpdateInstalled(installed) => self.on_update_installed(installed),
+            Message::AutoUpdateCheckToggled(on) => {
+                self.settings.auto_update_check = on;
                 self.save_settings();
                 vec![]
             }
@@ -470,7 +520,7 @@ impl App {
             return;
         };
         let failed = self.save_error.is_some();
-        let menu = tray::menu(failed);
+        let menu = tray::menu(failed, self.update.tray_item());
         if self.tray_menu.as_ref() != Some(&menu) {
             tray.set_menu(&menu);
             self.tray_menu = Some(menu);
@@ -495,7 +545,8 @@ impl App {
         match action {
             MenuAction::OpenWindow => self.show(WindowKind::Main),
             MenuAction::About => self.show(WindowKind::About),
-            MenuAction::Quit => self.quit(),
+            MenuAction::Update => self.show_update(),
+            MenuAction::Quit => self.quit_by_user(),
         }
     }
 
@@ -516,6 +567,14 @@ impl App {
         }]
     }
 
+    /// Closes the `kind` window if it is open, never quitting.
+    fn close_kind(&mut self, kind: WindowKind) -> Vec<Effect> {
+        match self.windows.get(kind) {
+            WindowState::Open(id) => self.close(id, false),
+            _ => vec![],
+        }
+    }
+
     fn close_window(&mut self, id: window::Id) -> Vec<Effect> {
         self.close(id, true)
     }
@@ -532,6 +591,9 @@ impl App {
             return vec![];
         };
         self.windows.set(kind, WindowState::Closed);
+        if kind == WindowKind::Update {
+            self.update.leave();
+        }
         if kind == WindowKind::Main
             && quit_without_tray
             && matches!(self.tray, TrayState::Absent(_))
@@ -551,6 +613,12 @@ impl App {
             .core
             .as_ref()
             .is_none_or(|tx| tx.send(command).is_err());
+    }
+
+    /// Also while the app already quits for an update: then it stays closed.
+    fn quit_by_user(&mut self) -> Vec<Effect> {
+        self.update.after_quit = None;
+        self.quit()
     }
 
     fn quit(&mut self) -> Vec<Effect> {
@@ -595,58 +663,84 @@ impl App {
         self.lifecycle = Lifecycle::Done;
         // Removes the icon before the process exits.
         self.tray = TrayState::Removed;
-        if self.terminate_pending {
-            vec![Effect::ReplyTerminate]
+        let mut effects: Vec<_> = self.update.after_quit().into_iter().collect();
+        effects.push(if self.terminate_pending {
+            Effect::ReplyTerminate
         } else {
-            vec![Effect::Exit]
-        }
+            Effect::Exit
+        });
+        effects
     }
 
     /// Turns effects into iced tasks.
-    pub fn perform(effects: Vec<Effect>) -> Task<Message> {
-        Task::batch(effects.into_iter().map(|effect| match effect {
-            Effect::OpenWindow(kind) => {
-                let (_, open) = window::open(kind.settings());
-                open.map(move |id| Message::WindowOpened(kind, id))
-            }
-            Effect::SetWindowIcon(id) => set_window_icon(id),
-            Effect::FocusWindow(id) => window::gain_focus(id),
-            Effect::CloseWindow(id) => window::close(id),
-            Effect::DetectTheme => Task::perform(
-                async {
-                    tokio::task::spawn_blocking(theme::detect)
-                        .await
-                        .unwrap_or(Theme::Light)
-                },
-                Message::OsThemeDetected,
-            ),
-            Effect::ReturnFocus => {
-                #[cfg(target_os = "macos")]
-                lurky_platform::macos::restore_frontmost_app();
-                Task::none()
-            }
-            Effect::StartQuitTimer => {
-                Task::perform(tokio::time::sleep(QUIT_TIMEOUT), |()| Message::QuitTimedOut)
-            }
-            Effect::Exit => iced::exit(),
-            Effect::ReplyTerminate => {
-                // AppKit exits the process inside this call; `run` never returns.
-                tracing::info!("exiting");
-                crate::logging::flush();
-                #[cfg(target_os = "macos")]
-                lurky_platform::macos::reply_to_terminate();
-                Task::none()
-            }
-            Effect::ApplyStartAtLogin(enabled) => {
-                Task::perform(apply_start_at_login(enabled), Message::StartAtLoginApplied)
-            }
-            Effect::CreateTray => Task::done(Message::CreateTray),
-            Effect::SetDockIcon { visible, activate } => {
-                #[cfg(target_os = "macos")]
-                lurky_platform::macos::set_dock_icon(visible, activate);
-                #[cfg(not(target_os = "macos"))]
-                let _ = (visible, activate);
-                Task::none()
+    pub fn perform(&mut self, effects: Vec<Effect>) -> Task<Message> {
+        Task::batch(effects.into_iter().map(|effect| {
+            match effect {
+                Effect::OpenWindow(kind) => {
+                    let (_, open) = window::open(kind.settings());
+                    open.map(move |id| Message::WindowOpened(kind, id))
+                }
+                Effect::SetWindowIcon(id) => set_window_icon(id),
+                Effect::FocusWindow(id) => window::gain_focus(id),
+                Effect::CloseWindow(id) => window::close(id),
+                Effect::DetectTheme => Task::perform(
+                    async {
+                        tokio::task::spawn_blocking(theme::detect)
+                            .await
+                            .unwrap_or(Theme::Light)
+                    },
+                    Message::OsThemeDetected,
+                ),
+                Effect::ReturnFocus => {
+                    #[cfg(target_os = "macos")]
+                    lurky_platform::macos::restore_frontmost_app();
+                    Task::none()
+                }
+                Effect::StartQuitTimer => {
+                    Task::perform(tokio::time::sleep(QUIT_TIMEOUT), |()| Message::QuitTimedOut)
+                }
+                Effect::Exit => iced::exit(),
+                Effect::ReplyTerminate => {
+                    // AppKit exits the process inside this call; `run` never returns.
+                    tracing::info!("exiting");
+                    crate::logging::flush();
+                    #[cfg(target_os = "macos")]
+                    lurky_platform::macos::reply_to_terminate();
+                    Task::none()
+                }
+                Effect::ApplyStartAtLogin(enabled) => {
+                    Task::perform(apply_start_at_login(enabled), Message::StartAtLoginApplied)
+                }
+                Effect::Notify(notice) => Task::future(async move {
+                    // Blocks on a slow notification service.
+                    let show = move || notify::show(APP_ID, ui::APP_NAME, &notice);
+                    let _ = tokio::task::spawn_blocking(show).await;
+                })
+                .discard(),
+                Effect::OpenUrl(url) => {
+                    if let Err(e) = open::that_detached(&url) {
+                        tracing::warn!(%url, error = %e, "opening link failed");
+                    }
+                    Task::none()
+                }
+                Effect::CheckForUpdates => self.update.check_task(),
+                Effect::DownloadUpdate(update) => self.update.download_task(update),
+                Effect::InstallUpdate(kind, file) => self.update.install_task(kind, file),
+                Effect::StartAfterQuit(after_quit) => {
+                    if let Err(e) = after_quit.spawn() {
+                        tracing::error!(error = %e, "starting the new version failed");
+                        notify::show(APP_ID, ui::APP_NAME, &ui::update::not_started());
+                    }
+                    Task::none()
+                }
+                Effect::CreateTray => Task::done(Message::CreateTray),
+                Effect::SetDockIcon { visible, activate } => {
+                    #[cfg(target_os = "macos")]
+                    lurky_platform::macos::set_dock_icon(visible, activate);
+                    #[cfg(not(target_os = "macos"))]
+                    let _ = (visible, activate);
+                    Task::none()
+                }
             }
         }))
     }
@@ -668,7 +762,10 @@ impl App {
         let keys = Some(iced::keyboard::listen().filter_map(quit_shortcut));
         #[cfg(target_os = "macos")]
         let keys = None;
-        Subscription::batch([core].into_iter().chain(windows).chain(keys))
+        let updates = self
+            .checks_for_updates()
+            .then(|| Subscription::run(update::ticks));
+        Subscription::batch([core].into_iter().chain(windows).chain(keys).chain(updates))
     }
 
     pub fn title(&self, id: window::Id) -> String {
@@ -685,6 +782,7 @@ impl App {
         match self.windows.kind_of(id) {
             Some(WindowKind::Main) => self.main_view(),
             Some(WindowKind::About) => ui::about::view(),
+            Some(WindowKind::Update) => ui::update::window(&self.update.phase),
             None => iced::widget::space().into(),
         }
     }
@@ -695,6 +793,7 @@ impl App {
             start_at_login_error: self.start_at_login_error.as_deref(),
             save_error: self.save_error.as_deref(),
             menu_bar_only_setting: self.os == Os::MacOs,
+            updates: self.update.is_offered(),
             tray_hint: match &self.tray {
                 TrayState::Absent(reason) => Some(tray::no_tray_hint(reason)),
                 _ => None,
@@ -788,6 +887,17 @@ mod tests {
     fn app() -> (App, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         (App::new(deps(&dir)), dir)
+    }
+
+    fn pick(app: &mut App, id: &str) -> Vec<Effect> {
+        app.update(Message::Tray(TrayEvent::Menu(id.into())))
+    }
+
+    /// The `kind` window requested earlier finished opening.
+    fn opened(app: &mut App, kind: WindowKind) -> window::Id {
+        let id = window::Id::unique();
+        app.update(Message::WindowOpened(kind, id));
+        id
     }
 
     /// Opens the main window and returns its id.
@@ -1187,9 +1297,7 @@ mod tests {
             [],
             "already opening"
         );
-        let id = window::Id::unique();
-        app.update(Message::WindowOpened(WindowKind::About, id));
-        id
+        opened(app, WindowKind::About)
     }
 
     #[test]
@@ -1232,4 +1340,5 @@ mod tests {
     }
 
     mod tray;
+    mod update;
 }

@@ -6,8 +6,8 @@ use lurky_app::logging;
 fn creates_log_file_in_data_dir() {
     let data_dir = tempfile::tempdir().unwrap();
     let dirs = lurky_core::dirs::AppDirs {
-        config_dir: data_dir.path().join("config"),
         data_dir: data_dir.path().to_path_buf(),
+        ..lurky_core::dirs::AppDirs::in_profile(data_dir.path())
     };
     logging::init(&dirs.log_dir()).unwrap();
     tracing::info!("hello from the log test");

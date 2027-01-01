@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use lurky_app::ui::{APP_NAME, SHORT_NAME};
-use lurky_core::dirs::APP_ID;
+use lurky_core::dirs::{APP, APP_ID};
 
 static METADATA: LazyLock<toml::Value> = LazyLock::new(|| {
     let manifest: toml::Table = include_str!("../Cargo.toml").parse().unwrap();
@@ -28,6 +28,8 @@ fn identity_matches_code() {
     assert_eq!(app["id"].as_str(), Some(APP_ID));
     assert_eq!(app["name"].as_str(), Some(APP_NAME));
     assert_eq!(app["short-name"].as_str(), Some(SHORT_NAME));
+    // Names the installers that `cargo xtask update-manifest` looks for.
+    assert_eq!(APP, SHORT_NAME);
     assert_eq!(METADATA["deb"]["name"].as_str(), Some(SHORT_NAME));
     assert_eq!(METADATA["generate-rpm"]["name"].as_str(), Some(SHORT_NAME));
     for key in ["ProductName", "FileDescription"] {
@@ -97,6 +99,35 @@ fn macos_and_windows_templates_take_identity_from_cargo() {
         !wxs.contains(&format!("{SHORT_NAME}.exe")),
         "main.wxs hard-codes the exe name"
     );
+}
+
+#[test]
+fn msi_supports_the_updater() {
+    use lurky_platform::update::{MSI_FOLDER, MSI_KEY, MSI_RELAUNCH};
+    let wxs = repo_file("packaging/windows/main.wxs");
+    let line = |id: &str| {
+        wxs.lines()
+            .find(|l| l.contains(id))
+            .unwrap_or_else(|| panic!("main.wxs lacks {id}"))
+    };
+    assert!(line("<MajorUpgrade").contains("Schedule=\"afterInstallInitialize\""));
+    // Two apps with one key would take each other's install folder.
+    let key = MSI_KEY.strip_prefix("Software\\").unwrap();
+    assert_eq!(key.to_ascii_lowercase(), SHORT_NAME);
+    assert_eq!(
+        wxs.matches("Key=\"").count(),
+        wxs.matches(&format!("Key=\"{MSI_KEY}\"")).count()
+    );
+    let folder = line(&format!("Name=\"{MSI_FOLDER}\""));
+    assert!(folder.contains(&format!("Root=\"HKCU\" Key=\"{MSI_KEY}\"")));
+    assert!(folder.contains("Value=\"[INSTALLFOLDER]\""));
+    line(&format!(
+        "<Property Id=\"{MSI_RELAUNCH}\" Secure=\"yes\" />"
+    ));
+    let relaunch = line("<Custom Action=\"Relaunch\"");
+    assert!(relaunch.contains(&format!(
+        "After=\"InstallFinalize\" Condition=\"{MSI_RELAUNCH} AND NOT REMOVE\""
+    )));
 }
 
 #[test]
