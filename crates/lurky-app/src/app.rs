@@ -23,6 +23,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::tray::MenuAction;
 use crate::{status, theme, tray, ui};
 
+mod focus;
 mod update;
 
 pub use update::{Checked, Update, Updates};
@@ -45,7 +46,8 @@ pub enum Message {
     /// Close button, single-instance `close-window` request).
     CloseWindow(WindowKind),
     WindowClosed(window::Id),
-    WindowFocused,
+    WindowFocused(window::Id),
+    WindowUnfocused(window::Id),
     /// Windows: the window's DPI changed.
     WindowRescaled(window::Id),
     OsThemeDetected(Theme),
@@ -269,6 +271,7 @@ pub struct App {
     tray_status: Option<Status>,
     /// macOS: Dock icon state last applied; `None` before the first change.
     dock_icon: Option<bool>,
+    origins: focus::Origins,
     os: Os,
     update: update::State,
 }
@@ -293,6 +296,7 @@ impl App {
             tray_menu: None,
             tray_status: None,
             dock_icon: None,
+            origins: focus::Origins::default(),
             os: deps.os,
             update: update::State::new(deps.updates),
         }
@@ -385,7 +389,14 @@ impl App {
             Message::CloseRequested(id) => self.close_window(id),
             Message::CloseWindow(kind) => self.close_kind(kind),
             Message::WindowClosed(id) => self.forget_window(id, true),
-            Message::WindowFocused => self.detect_theme(),
+            Message::WindowFocused(id) => {
+                self.origins.focused(id);
+                self.detect_theme()
+            }
+            Message::WindowUnfocused(id) => {
+                self.origins.take(id);
+                vec![]
+            }
             Message::WindowRescaled(id) => vec![Effect::SetWindowIcon(id)],
             Message::OsThemeDetected(theme) => {
                 self.os_theme = Some(theme);
@@ -677,12 +688,21 @@ impl App {
         Task::batch(effects.into_iter().map(|effect| {
             match effect {
                 Effect::OpenWindow(kind) => {
-                    let (_, open) = window::open(kind.settings());
+                    let (id, open) = window::open(kind.settings());
+                    self.origins.shown(id, focus::front_app());
                     open.map(move |id| Message::WindowOpened(kind, id))
                 }
                 Effect::SetWindowIcon(id) => set_window_icon(id),
-                Effect::FocusWindow(id) => window::gain_focus(id),
-                Effect::CloseWindow(id) => window::close(id),
+                Effect::FocusWindow(id) => {
+                    self.origins.shown(id, focus::front_app());
+                    window::gain_focus(id)
+                }
+                Effect::CloseWindow(id) => match self.origins.take(id) {
+                    Some(app) if self.windows.any() => Task::future(focus::go_back(app))
+                        .discard()
+                        .chain(window::close(id)),
+                    _ => window::close(id),
+                },
                 Effect::DetectTheme => Task::perform(
                     async {
                         tokio::task::spawn_blocking(theme::detect)
@@ -752,7 +772,10 @@ impl App {
             window::close_requests().map(Message::CloseRequested),
             window::close_events().map(Message::WindowClosed),
             window::events().filter_map(|(id, event)| match event {
-                window::Event::Focused => Some(Message::WindowFocused),
+                window::Event::Focused => Some(Message::WindowFocused(id)),
+                window::Event::Unfocused if cfg!(target_os = "macos") => {
+                    Some(Message::WindowUnfocused(id))
+                }
                 window::Event::Rescaled(_) if cfg!(windows) => Some(Message::WindowRescaled(id)),
                 _ => None,
             }),
@@ -1057,14 +1080,29 @@ mod tests {
         );
     }
 
+    /// Otherwise closing it would bring back an app used before the last one.
+    #[test]
+    fn leaving_a_window_forgets_where_it_was_opened_from() {
+        let (mut app, _dir) = app();
+        let id = window::Id::unique();
+        app.origins.shown(id, Some(7));
+        app.update(Message::WindowFocused(id));
+        assert_eq!(app.update(Message::WindowUnfocused(id)), []);
+        app.update(Message::WindowFocused(id));
+        assert_eq!(app.origins.take(id), None);
+    }
+
     #[test]
     fn focus_rereads_os_theme_only_for_system_setting() {
         let (mut app, _dir) = app();
-        assert_eq!(app.update(Message::WindowFocused), [Effect::DetectTheme]);
+        let id = window::Id::unique();
+        assert_eq!(
+            app.update(Message::WindowFocused(id)),
+            [Effect::DetectTheme]
+        );
         let _rx = with_core(&mut app);
         app.update(Message::ThemeChanged(ThemePreference::Light));
-        assert_eq!(app.update(Message::WindowFocused), []);
-        let id = window::Id::unique();
+        assert_eq!(app.update(Message::WindowFocused(id)), []);
         assert_eq!(
             app.update(Message::WindowOpened(WindowKind::Main, id)),
             [Effect::SetWindowIcon(id), Effect::FocusWindow(id)]

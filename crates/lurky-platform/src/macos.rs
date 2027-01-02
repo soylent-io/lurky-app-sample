@@ -11,7 +11,6 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 use objc2::encode::{Encode, Encoding};
 use objc2::ffi;
-use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
 use objc2::sel;
 use objc2_app_kit::{
@@ -172,29 +171,42 @@ static PREVIOUS_APP: AtomicI32 = AtomicI32::new(0);
 
 /// Records the frontmost app, so [`restore_frontmost_app`] can hand focus back.
 pub fn remember_frontmost_app() {
-    // SAFETY: NSWorkspace queries are thread-safe.
-    let pid = unsafe {
-        NSWorkspace::sharedWorkspace()
-            .frontmostApplication()
-            .map_or(0, |app| app.processIdentifier())
-    };
-    PREVIOUS_APP.store(pid, Ordering::Relaxed);
+    PREVIOUS_APP.store(other_app_in_front().unwrap_or(0), Ordering::Relaxed);
 }
 
 /// Re-activates the app recorded by [`remember_frontmost_app`].
 pub fn restore_frontmost_app() {
     let pid = PREVIOUS_APP.load(Ordering::Relaxed);
-    if pid == 0 || pid == std::process::id().cast_signed() {
-        return;
+    if pid != 0 {
+        activate_app(pid);
     }
-    // SAFETY: documented NSRunningApplication methods.
+}
+
+/// The process id of the app in front, unless it is this one.
+pub fn other_app_in_front() -> Option<i32> {
+    // SAFETY: NSWorkspace queries are thread-safe.
+    let pid = unsafe {
+        NSWorkspace::sharedWorkspace()
+            .frontmostApplication()?
+            .processIdentifier()
+    };
+    (pid > 0 && pid != std::process::id().cast_signed()).then_some(pid)
+}
+
+/// Asks macOS to bring the app with this process id to front; `false` if it
+/// is gone.
+pub fn activate_app(pid: i32) -> bool {
+    // SAFETY: documented, thread-safe NSRunningApplication methods.
     unsafe {
-        let app: Option<Retained<NSRunningApplication>> =
-            NSRunningApplication::runningApplicationWithProcessIdentifier(pid);
-        if let Some(app) = app {
-            app.activateWithOptions(NSApplicationActivationOptions::empty());
-        }
+        NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+            .is_some_and(|app| app.activateWithOptions(NSApplicationActivationOptions::empty()))
     }
+}
+
+/// This app is the active one.
+pub fn is_active() -> bool {
+    // SAFETY: documented, thread-safe NSRunningApplication methods.
+    unsafe { NSRunningApplication::currentApplication().isActive() }
 }
 
 /// Shows or hides the Dock icon (`Regular` / `Accessory` activation policy).
