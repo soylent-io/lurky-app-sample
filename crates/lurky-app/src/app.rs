@@ -394,7 +394,7 @@ impl App {
                 self.detect_theme()
             }
             Message::WindowUnfocused(id) => {
-                self.origins.take(id);
+                self.origins.unfocused(id);
                 vec![]
             }
             Message::WindowRescaled(id) => vec![Effect::SetWindowIcon(id)],
